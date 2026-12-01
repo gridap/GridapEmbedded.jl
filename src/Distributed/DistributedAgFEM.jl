@@ -133,8 +133,7 @@ function _distributed_aggregate_by_threshold_barrier(
     PVector(cell_to_root_centroid,partition(gids)) |> consistent! |> wait
     PVector(cell_to_root_part,partition(gids)) |> consistent! |> wait
 
-    reduction!(&,all_aggregated,all_aggregated,destination=:all)
-
+    all_aggregated = reduction(&,all_aggregated,destination=:all,init=true)
     if PartitionedArrays.getany(all_aggregated)
       break
     end
