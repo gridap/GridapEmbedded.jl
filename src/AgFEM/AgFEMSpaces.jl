@@ -137,6 +137,7 @@ function _fill_fdof_to_data!(
     iscut = acell != acellin
     dofs = getindex!(cache,acell_to_dof_ids,acell)
     gcell = acell_to_gcell[acell]
+    iszero(acellin) && continue # Skip cells with root outside the ghost layer
     for (ldof,dof) in enumerate(dofs)
       if dof > 0
         fdof = dof
