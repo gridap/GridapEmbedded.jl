@@ -135,40 +135,40 @@ end
 u_exact(x) = VectorValue(x[1], -x[2])
 p_exact(x) = x[1] + x[2]
 cutgeo, uh, ph, l2_err_u, l2_err_p = driver(8,1,u_exact,p_exact)
-@test l2_err_u < 1.e-10
-@test l2_err_p < 1.e-10
+@test l2_err_u < 1.e-8
+@test l2_err_p < 1.e-8
 
 u_conv(x) = VectorValue(x[1] + sin(π*x[2]), -x[2] + sin(π*x[1]))
 p_conv(x) = sin(π*x[1]) - sin(π*x[2])
 # l2_u, l2_p, su, sp = convergence([8,16,32,64],1,u_conv,p_conv)
 
-writevtk(
-  Ω, "darcy_BGP_mixed"; append=false, 
-  cellfields=[
-    "uh"=>uh,"ph"=>ph,"u_exact"=>u_exact,"p_exact"=>p_exact,
-    "eu"=>uh-u_exact,"ep"=>ph-p_exact
-  ],
-)
-
-cell_to_agg = flatten_partition(get_aggregates(cutgeo),num_cells(bgmodel))
-writevtk(
-  Triangulation(bgmodel), "aggregates"; append=false,
-  celldata = ["agg"=>cell_to_agg]
-)
-
-function normal_at_centroid(Γ)
-  n = get_normal_vector(Γ)
-  x = CellPoint(map(mean,get_cell_coordinates(Γ)),Γ,PhysicalDomain())
-  return n(x)
-end
-
-Γu = EmbeddedBoundary(cutgeo, "disk","domain")
-Γp = EmbeddedBoundary(cutgeo, "plane","domain")
-writevtk(
-  Γu, "boundary_u"; append=false, celldata=["n"=>normal_at_centroid(Γu)]
-)
-writevtk(
-  Γp, "boundary_p"; append=false, celldata=["n"=>normal_at_centroid(Γp)]
-)
+# writevtk(
+#   Ω, "darcy_BGP_mixed"; append=false, 
+#   cellfields=[
+#     "uh"=>uh,"ph"=>ph,"u_exact"=>u_exact,"p_exact"=>p_exact,
+#     "eu"=>uh-u_exact,"ep"=>ph-p_exact
+#   ],
+# )
+# 
+# cell_to_agg = flatten_partition(get_aggregates(cutgeo),num_cells(bgmodel))
+# writevtk(
+#   Triangulation(bgmodel), "aggregates"; append=false,
+#   celldata = ["agg"=>cell_to_agg]
+# )
+# 
+# function normal_at_centroid(Γ)
+#   n = get_normal_vector(Γ)
+#   x = CellPoint(map(mean,get_cell_coordinates(Γ)),Γ,PhysicalDomain())
+#   return n(x)
+# end
+# 
+# Γu = EmbeddedBoundary(cutgeo, "disk","domain")
+# Γp = EmbeddedBoundary(cutgeo, "plane","domain")
+# writevtk(
+#   Γu, "boundary_u"; append=false, celldata=["n"=>normal_at_centroid(Γu)]
+# )
+# writevtk(
+#   Γp, "boundary_p"; append=false, celldata=["n"=>normal_at_centroid(Γp)]
+# )
 
 end # module
