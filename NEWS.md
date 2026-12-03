@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added drivers for Darcy flow using the BGP method. Since PR[#122](https://github.com/gridap/GridapEmbedded.jl/pull/122).
+- Generalised `CutCellData` and `CutFacetData` into a single `CutFaceData`. Since PR[#124](https://github.com/gridap/GridapEmbedded.jl/pull/132).
+- Added `RecursivePlaneCutter`, a new cutter based on plane cutting of convex polytopes (similar to STLCutters.jl, but limited to convex polytopes). Since PR[#124](https://github.com/gridap/GridapEmbedded.jl/pull/132).
+- Added `ImmersedDiscreteModel`, a new model for immersed discrete geometries. Since PR[#124](https://github.com/gridap/GridapEmbedded.jl/pull/132).
+
 ## [0.9.12] - 2026-09-09
 
 ### Added
