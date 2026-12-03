@@ -840,7 +840,7 @@ function generate_merged_space_constraints(
     AgFEM._fill_fdof_to_data!(dof_is_agg,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,cell_to_gcell)
 
     # Remove agg dofs that are ill-posed hanging or masters of well-posed hanging
-    amr_only_sDOF = findall(dof->!dof_is_agg[dof],amr_sDOF_to_dof)
+    amr_only_sDOF = findall(dof->!dof_is_agg[dof], amr_sDOF_to_dof)
     is_mfdof_of_well_posed_hanging = falses(nfdofs)  # amr masters are always local
     for sDOF in amr_only_sDOF
       masters = amr_sDOF_to_dofs[sDOF]
@@ -859,14 +859,14 @@ function generate_merged_space_constraints(
   # ghost dofs cannot see if one interior cell is around
   consistent!(PVector(dof_is_agg, partition(gids))) |> wait
 
-  function aggfem_callback(sDOF_to_dof, sDOF_gids)
+  function aggfem_callback(sDOF_to_DOF, sDOF_gids)
 
     # Create aggdof to nldofs mapping (i.e count how many masters every slave dof has)
     ptrs, sDOF_to_nldofs = map(
-      sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,partition(sDOF_gids)
-    ) do sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,sDOF_ids
+      sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,partition(sDOF_gids)
+    ) do sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,sDOF_ids
       ptrs = get_aggdof_ptrs(
-        sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
+        sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
       )
       sDOF_to_nldofs = view(ptrs,2:length(ptrs))
       return ptrs, sDOF_to_nldofs
@@ -876,9 +876,9 @@ function generate_merged_space_constraints(
     # Fill the info for the owned sDOFs
     # I.e the returned tables only have entries filled for the owned sDOFs
     sDOF_to_DOFs, sDOF_to_coeffs = map(
-      spaces,ptrs,sDOF_to_dof,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,
+      spaces,ptrs,sDOF_to_DOF,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,
       local_views(shfns_g),local_views(dofs_g),partition(sDOF_gids),ltrians
-    ) do space,ptrs,sDOF_to_dof,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,shfns_g,dofs_g,sDOF_ids,ltrian
+    ) do space,ptrs,sDOF_to_DOF,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,shfns_g,dofs_g,sDOF_ids,ltrian
 
       cell_phys_shfns_g = get_array(change_domain(shfns_g,PhysicalDomain()))
       cell_phys_root_shfns_g = lazy_map(Reindex(cell_phys_shfns_g),cell_to_root)
@@ -891,7 +891,7 @@ function generate_merged_space_constraints(
 
       sDOF_to_DOFs_data, sDOF_to_coeffs_data = AgFEM._allocate_aggdof_to_data(ptrs,cell_to_coeffs)
       aggdof_to_dofs!(
-        sDOF_to_DOFs_data,ptrs,sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
+        sDOF_to_DOFs_data,ptrs,sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
       )
       # Reindex the dofs with the "pas the end" indexing, as required by the callback of generate_distributed_constraints
       nf = num_free_dofs(space)
@@ -903,7 +903,7 @@ function generate_merged_space_constraints(
         iszero(dof) ? zero(T) : T(evaluate(dof_to_DOF_reindex,dof))
       end
       aggdof_to_coeffs!(
-        sDOF_to_coeffs_data,ptrs,sDOF_to_dof,fdof_to_cell,fdof_to_ldof,cell_to_coeffs,cell_to_proj,own_to_local(sDOF_ids)
+        sDOF_to_coeffs_data,ptrs,sDOF_to_DOF,fdof_to_cell,fdof_to_ldof,cell_to_coeffs,cell_to_proj,own_to_local(sDOF_ids)
       )
       return Table(sDOF_to_DOFs_data,ptrs), Table(sDOF_to_coeffs_data,ptrs)
     end |> tuple_of_arrays
@@ -939,16 +939,16 @@ function generate_merged_space_constraints(
 
       # Mark DOFs in owned cells
       _cell_to_dofs = get_cell_dof_ids(space) # [!] Not cell_to_dofs because it overrides
-      dof_in_own_cell = falses(nf + nd)
+      DOF_in_own_cell = falses(nf + nd)
       for cell in own_to_local(cell_ids)
         for dof in _cell_to_dofs[cell]
           DOF = _dof_to_DOF(dof, nf)
-          dof_in_own_cell[DOF] = true
+          DOF_in_own_cell[DOF] = true
         end
       end
 
-      # Construct boolean mask corresponding 1-to-1 with sDOF_to_DOF
-      sDOF_to_closeable = [dof_in_own_cell[DOF] && !dof_is_agg[DOF] for DOF in sDOF_to_DOF]
+      # Dirichlet DOFs (DOF > nf) are never aggregated, so they are not agg
+      sDOF_to_closeable = [DOF_in_own_cell[DOF] && !dof_is_agg[DOF] for DOF in sDOF_to_DOF]
 
       return reindexed_DOFs, reindexed_coeffs, sDOF_to_closeable
     end |> tuple_of_arrays

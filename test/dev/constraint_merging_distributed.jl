@@ -385,7 +385,7 @@ function generate_merged_constraints(trian,
   # not affect below, because the bgcell_to_bgroot is only queried
   # on owned cells
   bgcell_to_bgroot = _local_aggregates(bgcell_to_groot,cell_gids)
-  sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs = 
+  sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = 
     GridapEmbedded.Distributed.generate_merged_space_constraints(
       trian, 
       spaces, 
@@ -397,7 +397,7 @@ function generate_merged_constraints(trian,
       amr_sDOF_to_dofs, 
       amr_sDOF_to_coeffs
     )
-  return sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs
+  return sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs
 end
 
 # ---------------------------------------------------------------------------
@@ -662,14 +662,14 @@ function solve_on_model(model,cutgeo,geo,geometry::UnfittedGeometry;
                                 spaces, 
                                 cell_to_root, 
                                 amr_sDOF_to_dof, 
-                                amr_sDOF_to_dofs, # TODO: dof numbered and GD might assume DOF numbered
+                                amr_sDOF_to_dofs,
                                 amr_sDOF_to_coeffs);
 
   u, f, ud = problem
 
   V = MyFESpace(
     Ωa,reffe,spaces,new_n_fdofs,new_n_ddofs,agg_mfdof_gids,
-    agg_mDOF_to_dof,agg_sDOF_to_dof,agg_sDOF_to_mdofs,agg_sDOF_to_coeffs # TODO: Dirichlet BCs
+    agg_mDOF_to_dof,agg_sDOF_to_dof,agg_sDOF_to_mdofs,agg_sDOF_to_coeffs
   )
 
   uᵢ = interpolate_everywhere(u,V)
@@ -692,14 +692,21 @@ function solve_on_model(model,cutgeo,geo,geometry::UnfittedGeometry;
   l(v) =
     ∫( v*f )dΩ + ∫( (γd/h)*v*ud - (n_Γ⋅∇(v))*ud )dΓ
 
+  if write_solution
+    writevtk(Ωa,datadir(vtk_name("check_active")),
+             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ],nsubcells=2);
+    writevtk(Ωp,datadir(vtk_name("check_physical")),
+             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ],nsubcells=2);
+  end
+
   op = AffineFEOperator(a,l,U,V)
   uₕ = solve(op)
 
   if write_solution
     writevtk(Ωa,datadir(vtk_name("check_active")),
-             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ,"uh"=>uₕ,"eh"=>u-uₕ],nsubcells=2);
+             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ,"uh"=>uₕ,"eh"=>u-uₕ],nsubcells=1);
     writevtk(Ωp,datadir(vtk_name("check_physical")),
-             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ,"uh"=>uₕ,"eh"=>u-uₕ],nsubcells=2);
+             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ,"uh"=>uₕ,"eh"=>u-uₕ],nsubcells=1);
   end
 
   e = u - uₕ
