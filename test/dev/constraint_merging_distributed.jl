@@ -130,15 +130,19 @@ end
 include("NonConformingGridTopologies.jl")
 using .NonConformingGridTopologies
 
-abstract type UnfittedGeometry end
+abstract type UnfittedGeometry{D} end
+const UnfittedGeometry2D = UnfittedGeometry{2}
+const UnfittedGeometry3D = UnfittedGeometry{3}
+
+Gridap.Geometry.num_dims(::UnfittedGeometry{D}) where D = D
 
 function generate_geometry(::UnfittedGeometry)
   @notimplemented "`generate_geometry` must be implemented for this UnfittedGeometry subtype"
 end
 
-struct Square <: UnfittedGeometry end
+struct Square <: UnfittedGeometry2D end
 
-struct SquareWithCoarseCuts <: UnfittedGeometry end
+struct SquareWithCoarseCuts <: UnfittedGeometry2D end
 
 function generate_geometry(::Union{Square,SquareWithCoarseCuts})
   quadrilateral(;x0=Point(-0.88,-0.88),
@@ -149,7 +153,19 @@ function generate_geometry(::Union{Square,SquareWithCoarseCuts})
   #                d2=VectorValue(0.0,1.500002))
 end
 
-struct SquareWithCircularHole <: UnfittedGeometry end
+struct Cube <: UnfittedGeometry3D end
+
+function generate_geometry(::Cube)
+  cube(L=1.52,x0=Point(0.0,0.0,0.0))
+end
+
+struct Sphere <: UnfittedGeometry3D end
+
+function generate_geometry(::Sphere)
+  sphere(0.76,x0=Point(0.0,0.0,0.0))
+end
+
+struct SquareWithCircularHole <: UnfittedGeometry2D end
 
 function generate_geometry(::SquareWithCircularHole)
   geo1 = quadrilateral(;x0=Point(-0.9,-0.9),
@@ -160,7 +176,7 @@ function generate_geometry(::SquareWithCircularHole)
   return geo
 end
 
-struct Flower <: UnfittedGeometry
+struct Flower <: UnfittedGeometry2D
   x₀
   R₀::Float64
   m::Float64
@@ -185,7 +201,7 @@ end
   w⋅w - (R₀*(1.0+m*sin(ω*t)))^2
 end
 
-struct SinusoidalBand <: UnfittedGeometry
+struct SinusoidalBand <: UnfittedGeometry2D
   y₀::Float64
   thickness::Float64
   lower_amplitude::Float64
@@ -233,13 +249,18 @@ end
   return max(lower - y, y - upper)
 end
 
+dirichlet_tags(::UnfittedGeometry) = nothing
+dirichlet_tags(::Union{SquareWithCoarseCuts,SinusoidalBand}) = [1,2,3,4,7,8]
+
 function generate_unfitted_model(ranks,
                                  num_parts,
                                  geometry::UnfittedGeometry;
                                  initial_uniform_refs=4,
                                  post_uniform_refinements=0,
                                  num_ghost_layers::Integer=1)
-  coarse_model = CartesianDiscreteModel((-1,1,-1,1),(1,1))
+  D = num_dims(geometry)
+  domain = Tuple(Iterators.flatten(fill((-1,1), D)))
+  coarse_model = CartesianDiscreteModel(domain, ntuple(_ -> 1, D))
   dmodel = OctreeDistributedDiscreteModel(
     ranks,coarse_model,initial_uniform_refs;num_ghost_layers=num_ghost_layers
   )
@@ -488,7 +509,11 @@ function trim_ghost_layers(model::OctreeDistributedDiscreteModel,num_ghost_layer
 
   models, non_conforming_glue = map(local_views(model),model.non_conforming_glue,new_to_old_cell) do lmodel,ncglue,n2o
     portion = Gridap.Geometry.DiscreteModelPortion(lmodel,n2o)
-    portion.model, restrict_non_conforming_glue(model.pXest_refinement_rule_type,ncglue,portion)
+    # GridapP4est assumes UnstructuredDiscreteModel local models (e.g., when the
+    # active triangulation covers all cells it reuses their grid as is), while
+    # portion.model is a GenericDiscreteModel over a GridPortion
+    lmodel_new = Gridap.Geometry.UnstructuredDiscreteModel(portion.model)
+    lmodel_new, restrict_non_conforming_glue(model.pXest_refinement_rule_type,ncglue,portion)
   end |> tuple_of_arrays
   new_model = octree_model_with_local_models(model,models,non_conforming_glue,PRange(new_ids),Int(num_ghost_layers))
   return new_model, new_to_old_cell
@@ -585,14 +610,16 @@ function restrict_non_conforming_glue(pXest_refinement_rule,ncglue,portion)
 end
 
 function in_fe_space(;order=2)
-  u(x) = x[1]^order + x[2]^order
+  u(x) = sum(d -> x[d]^order, 1:length(x))
   f(x) = -Δ(u)(x)
   ud(x) = u(x)
   return (u, f, ud)
 end
 
-function out_fe_space(;kx=1.0,ky=1.0)
-  u(x) = sin(2*pi*kx*x[1]) * cos(2*pi*ky*x[2])
+function out_fe_space(;kx=1.0,ky=1.0,kz=1.0)
+  u(x) = length(x) == 2 ?
+    sin(2*pi*kx*x[1]) * cos(2*pi*ky*x[2]) :
+    sin(2*pi*kx*x[1]) * cos(2*pi*ky*x[2]) * cos(2*pi*kz*x[3])
   f(x) = -Δ(u)(x)
   ud(x) = u(x)
   return (u, f, ud)
@@ -641,11 +668,12 @@ function solve_on_model(model,cutgeo,geo,geometry::UnfittedGeometry;
   end
 
   reffe = ReferenceFE(lagrangian,Float64,order)
+  dtags = dirichlet_tags(geometry)
   spaces = map(local_views(Ωa)) do trian
-    if geometry isa Union{SquareWithCoarseCuts,SinusoidalBand}
-      FESpace(trian,reffe;conformity=:H1,dirichlet_tags=[1,2,3,4,7,8])
-    else
+    if isnothing(dtags)
       FESpace(trian,reffe;conformity=:H1)
+    else
+      FESpace(trian,reffe;conformity=:H1,dirichlet_tags=dtags)
     end
   end
 
@@ -675,7 +703,7 @@ function solve_on_model(model,cutgeo,geo,geometry::UnfittedGeometry;
   uᵢ = interpolate_everywhere(u,V)
   U = TrialFESpace(V,ud)
 
-  D = 2
+  D = num_cell_dims(model)
   degree = 2*order*D
   dΩ = Measure(Ωp,degree)
   dΓ = Measure(Γ,degree)
