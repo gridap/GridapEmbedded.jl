@@ -859,6 +859,22 @@ function generate_merged_space_constraints(
   # ghost dofs cannot see if one interior cell is around
   consistent!(PVector(dof_is_agg, partition(gids))) |> wait
 
+  # AMR closeability is local: a ghost AMR slave can be closeable on its owner
+  # but not on the part that needs its constraint.
+  amr_DOF_to_closeable = map(spaces, dof_is_agg, partition(cell_gids)) do space, dof_is_agg, cell_ids
+    nf = num_free_dofs(space)
+    nd = num_dirichlet_dofs(space)
+    closeable = falses(nf + nd)
+    _cell_to_dofs = get_cell_dof_ids(space)
+    for cell in own_to_local(cell_ids)
+      for dof in _cell_to_dofs[cell]
+        closeable[_dof_to_DOF(dof, nf)] = true
+      end
+    end
+    closeable[1:nf] .&= .!dof_is_agg
+    return closeable
+  end
+
   function aggfem_callback(sDOF_to_DOF, sDOF_gids)
 
     # Create aggdof to nldofs mapping (i.e count how many masters every slave dof has)
@@ -909,9 +925,18 @@ function generate_merged_space_constraints(
     end |> tuple_of_arrays
 
     # [!] Assuming that the sDOF owner is the one with the cell around with largest gid
-    sDOF_to_closeable = map(partition(sDOF_gids)) do sDOF_ids
+    sDOF_to_closeable = map(
+      partition(sDOF_gids), sDOF_to_DOFs, dof_is_amr, amr_DOF_to_closeable
+    ) do sDOF_ids, sDOF_to_DOFs, dof_is_amr, amr_DOF_to_closeable
       closeable = falses(length(sDOF_ids))
-      closeable[own_to_local(sDOF_ids)] .= true
+      for sDOF in own_to_local(sDOF_ids)
+        # An AGG row depending on a non-closeable AMR slave must be resolved
+        # after that slave's owner's closed row has been exchanged.
+        closeable[sDOF] = all(dataview(sDOF_to_DOFs, sDOF)) do DOF
+          @assert 1 <= DOF <= length(amr_DOF_to_closeable) "Invalid master DOF $DOF in owned AGG constraint $sDOF"
+          DOF > length(dof_is_amr) || !dof_is_amr[DOF] || amr_DOF_to_closeable[DOF]
+        end
+      end
       return closeable
     end
 
@@ -921,8 +946,8 @@ function generate_merged_space_constraints(
   function amr_callback(sDOF_to_DOF, sDOF_gids)
 
     amr_sDOF_to_DOFs, amr_sDOF_to_coeffs, sDOF_to_closeable = map(
-      spaces, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, dof_is_agg, partition(cell_gids)
-    ) do space, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, dof_is_agg, cell_ids
+      spaces, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, amr_DOF_to_closeable
+    ) do space, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, amr_DOF_to_closeable
 
       nf = num_free_dofs(space)
       nd = num_dirichlet_dofs(space)
@@ -937,18 +962,7 @@ function generate_merged_space_constraints(
 
       reindexed_DOFs, reindexed_coeffs = GridapDistributed.reindex_tables(p, amr_sDOF_to_DOFs, amr_sDOF_to_coeffs)
 
-      # Mark DOFs in owned cells
-      _cell_to_dofs = get_cell_dof_ids(space) # [!] Not cell_to_dofs because it overrides
-      DOF_in_own_cell = falses(nf + nd)
-      for cell in own_to_local(cell_ids)
-        for dof in _cell_to_dofs[cell]
-          DOF = _dof_to_DOF(dof, nf)
-          DOF_in_own_cell[DOF] = true
-        end
-      end
-
-      # Dirichlet DOFs (DOF > nf) are never aggregated, so they are not agg
-      sDOF_to_closeable = [DOF_in_own_cell[DOF] && !dof_is_agg[DOF] for DOF in sDOF_to_DOF]
+      sDOF_to_closeable = amr_DOF_to_closeable[sDOF_to_DOF]
 
       return reindexed_DOFs, reindexed_coeffs, sDOF_to_closeable
     end |> tuple_of_arrays

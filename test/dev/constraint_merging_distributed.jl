@@ -165,6 +165,20 @@ function generate_geometry(::Sphere)
   sphere(0.76,x0=Point(0.0,0.0,0.0))
 end
 
+# Infinite cylinder along z: its lateral surface is the embedded boundary,
+# while the circular ends lie on the background boundary (z = ±1 faces)
+struct Cylinder <: UnfittedGeometry3D end
+
+function generate_geometry(::Cylinder)
+  cylinder(0.76,x0=Point(0.0,0.0,0.0),v=VectorValue(0.0,0.0,1.0))
+end
+
+struct Popcorn <: UnfittedGeometry3D end
+
+function generate_geometry(::Popcorn)
+  popcorn()
+end
+
 struct SquareWithCircularHole <: UnfittedGeometry2D end
 
 function generate_geometry(::SquareWithCircularHole)
@@ -251,6 +265,7 @@ end
 
 dirichlet_tags(::UnfittedGeometry) = nothing
 dirichlet_tags(::Union{SquareWithCoarseCuts,SinusoidalBand}) = [1,2,3,4,7,8]
+dirichlet_tags(::Cylinder) = [21,22]
 
 function generate_unfitted_model(ranks,
                                  num_parts,
@@ -722,9 +737,9 @@ function solve_on_model(model,cutgeo,geo,geometry::UnfittedGeometry;
 
   if write_solution
     writevtk(Ωa,datadir(vtk_name("check_active")),
-             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ],nsubcells=2);
+             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ],nsubcells=1);
     writevtk(Ωp,datadir(vtk_name("check_physical")),
-             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ],nsubcells=2);
+             cellfields=["ui"=>uᵢ,"ei"=>u-uᵢ],nsubcells=1);
   end
 
   op = AffineFEOperator(a,l,U,V)
