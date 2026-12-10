@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
-          version: '1.10'
+          version: '1.12'
       - uses: julia-actions/cache@v3
       - run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
       - run: julia --startup-file=no --project=. test/dev/mpi/constraint_merging_ci_runner.jl
