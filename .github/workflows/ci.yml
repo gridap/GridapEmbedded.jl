@@ -26,6 +26,20 @@ jobs:
       - uses: codecov/codecov-action@v7
         with:
           file: lcov.info
+  constraint-merging:
+    name: Distributed constraint merging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.10'
+      - uses: julia-actions/cache@v3
+      - run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
+      - run: julia --startup-file=no --project=. test/dev/mpi/constraint_merging_ci_runner.jl
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          JULIA_NUM_THREADS: '1'
   drivers:
     name: Drivers ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}

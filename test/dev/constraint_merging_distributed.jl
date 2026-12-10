@@ -16,12 +16,13 @@ using Gridap.Arrays
 
 using P4est_wrapper
 using GridapP4est
-using GridapP4est: generate_local_fe_spaces_and_constraints
 
 using GridapDistributed: DistributedCellField, DistributedCellDof
 
-using DrWatson
-using Plots
+function datadir(args...)
+  @eval import DrWatson
+  Base.invokelatest(() -> DrWatson.datadir(args...))
+end
 
 function exchange_impl!(vector_partition,cache)
   buffer_snd = map(vector_partition,cache) do values, cache
@@ -835,23 +836,26 @@ function run_convergence_test(geometry::UnfittedGeometry;
   l2_slope = slope(hs,el2s)
   h1_slope = slope(hs,eh1s)
 
-  p = plot(
-    hs,
-    [el2s eh1s],
-    xaxis=:log,
-    yaxis=:log,
-    label=["L2 (slope = $(round(l2_slope,digits=2)))" "H1 (slope = $(round(h1_slope,digits=2)))"],
-    shape=:auto,
-    xlabel="h",
-    ylabel="error norm",
-    title="Convergence test",
-    legend=:bottomright,
-  )
+  @eval import Plots
+  Base.invokelatest() do
+    p = Plots.plot(
+      hs,
+      [el2s eh1s],
+      xaxis=:log,
+      yaxis=:log,
+      label=["L2 (slope = $(round(l2_slope,digits=2)))" "H1 (slope = $(round(h1_slope,digits=2)))"],
+      shape=:auto,
+      xlabel="h",
+      ylabel="error norm",
+      title="Convergence test",
+      legend=:bottomright,
+    )
 
-  geom_name = lowercase(string(nameof(typeof(geometry))))
-  plot_path = datadir("convergence_$(geom_name)_k$(order).png")
-  mkpath(dirname(plot_path))
-  savefig(p, plot_path)
+    geom_name = lowercase(string(nameof(typeof(geometry))))
+    plot_path = datadir("convergence_$(geom_name)_k$(order).png")
+    mkpath(dirname(plot_path))
+    Plots.savefig(p, plot_path)
+  end
 
   return el2s, eh1s, hs
 end
