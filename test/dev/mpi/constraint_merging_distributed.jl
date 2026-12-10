@@ -19,13 +19,13 @@ el2, eh1, h = with_mpi() do distribute
   #                      num_refinements=4,
   #                      problem=out_fe_space())
   TestModule.run_single_test(distribute,
-                             TestModule.Cylinder(),
+                             TestModule.QuarterTorus(),
                              num_parts=4,
-                             initial_uniform_refs=4,
+                             initial_uniform_refs=5,
                              order=1,
                              problem=TestModule.in_fe_space(order=1),
                              write_solution=true,
-                             num_ghost_layers=4)
+                             num_ghost_layers=3)
 end
 
 MPI.Finalize()

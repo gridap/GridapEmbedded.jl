@@ -165,13 +165,21 @@ function generate_geometry(::Sphere)
   sphere(0.76,x0=Point(0.0,0.0,0.0))
 end
 
-# Infinite cylinder along z: its lateral surface is the embedded boundary,
-# while the circular ends lie on the background boundary (z = ±1 faces)
 struct Cylinder <: UnfittedGeometry3D end
 
 function generate_geometry(::Cylinder)
   cylinder(0.76,x0=Point(0.0,0.0,0.0),v=VectorValue(0.0,0.0,1.0))
 end
+
+struct QuarterTorus <: UnfittedGeometry3D
+  x₀
+  R::Float64 # distance from the axis to the center of the tube
+  r::Float64 # radius of the tube
+end
+
+QuarterTorus(;x₀=Point(-1.0,-1.0,0.0),R=1.0,r=0.4) = QuarterTorus(x₀,R,r)
+
+generate_geometry(g::QuarterTorus) = doughnut(g.R,g.r,x0=g.x₀)
 
 struct Popcorn <: UnfittedGeometry3D end
 
@@ -266,6 +274,7 @@ end
 dirichlet_tags(::UnfittedGeometry) = nothing
 dirichlet_tags(::Union{SquareWithCoarseCuts,SinusoidalBand}) = [1,2,3,4,7,8]
 dirichlet_tags(::Cylinder) = [21,22]
+dirichlet_tags(::QuarterTorus) = [23,25]
 
 function generate_unfitted_model(ranks,
                                  num_parts,
