@@ -720,8 +720,8 @@ function generate_aggregated_space_constraints(
 
   # The following is the same as in serial, it's just some reindexing onto the triangulation
   cell_to_root, cell_to_dofs, dof_is_agg, fdof_to_cell, fdof_to_ldof, ltrians = map(
-    spaces, bgcell_to_bgroot, bgcell_to_gcell
-  ) do space, bgcell_to_bgroot, bgcell_to_gcell
+    spaces, bgcell_to_bgroot, bgcell_to_gcell, partition(cell_gids)
+  ) do space, bgcell_to_bgroot, bgcell_to_gcell, cell_ids
     ltrian = get_triangulation(space)
 
     glue = get_glue(ltrian,Val(num_cell_dims(ltrian)))
@@ -738,7 +738,10 @@ function generate_aggregated_space_constraints(
 
     nfdofs = num_free_dofs(space)
     dof_is_agg, fdof_to_cell, fdof_to_ldof = AgFEM._allocate_fdof_to_data(nfdofs)
-    AgFEM._fill_fdof_to_data!(dof_is_agg,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,cell_to_gcell)
+    AgFEM._fill_fdof_to_data!(
+      dof_is_agg,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,
+      cell_to_gcell,local_to_owner(cell_ids)
+    )
 
     return cell_to_root, cell_to_dofs, dof_is_agg, fdof_to_cell, fdof_to_ldof, ltrian
   end |> tuple_of_arrays
@@ -813,8 +816,8 @@ function generate_merged_space_constraints(
   cell_gids = GridapDistributed.generate_cell_gids(trian)
 
   cell_to_root, cell_to_dofs, dof_is_amr, dof_is_agg, fdof_to_cell, fdof_to_ldof, ltrians = map(
-    spaces, bgcell_to_bgroot, bgcell_to_gcell, amr_sDOF_to_dof, amr_sDOF_to_dofs
-  ) do space, bgcell_to_bgroot, bgcell_to_gcell, amr_sDOF_to_dof, amr_sDOF_to_dofs
+    spaces, bgcell_to_bgroot, bgcell_to_gcell, amr_sDOF_to_dof, amr_sDOF_to_dofs, partition(cell_gids)
+  ) do space, bgcell_to_bgroot, bgcell_to_gcell, amr_sDOF_to_dof, amr_sDOF_to_dofs, cell_ids
     ltrian = get_triangulation(space)
 
     glue = get_glue(ltrian,Val(num_cell_dims(ltrian)))
@@ -837,7 +840,10 @@ function generate_merged_space_constraints(
 
     # Fill dof_to_is_agg
     dof_is_agg, fdof_to_cell, fdof_to_ldof = AgFEM._allocate_fdof_to_data(nfdofs)
-    AgFEM._fill_fdof_to_data!(dof_is_agg,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,cell_to_gcell)
+    AgFEM._fill_fdof_to_data!(
+      dof_is_agg,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,
+      cell_to_gcell,local_to_owner(cell_ids)
+    )
 
     # Remove agg dofs that are ill-posed hanging or masters of well-posed hanging
     amr_only_sDOF = findall(dof->!dof_is_agg[dof], amr_sDOF_to_dof)
@@ -861,7 +867,7 @@ function generate_merged_space_constraints(
 
   # AMR closeability is local: a ghost AMR slave can be closeable on its owner
   # but not on the part that needs its constraint.
-  amr_DOF_to_closeable = map(spaces, dof_is_agg, partition(cell_gids)) do space, dof_is_agg, cell_ids
+  DOF_to_amr_closeable = map(spaces, dof_is_agg, partition(cell_gids)) do space, dof_is_agg, cell_ids
     nf = num_free_dofs(space)
     nd = num_dirichlet_dofs(space)
     closeable = falses(nf + nd)
@@ -924,30 +930,22 @@ function generate_merged_space_constraints(
       return Table(sDOF_to_DOFs_data,ptrs), Table(sDOF_to_coeffs_data,ptrs)
     end |> tuple_of_arrays
 
-    # [!] Assuming that the sDOF owner is the one with the cell around with largest gid
-    sDOF_to_closeable = map(
-      partition(sDOF_gids), sDOF_to_DOFs, dof_is_amr, amr_DOF_to_closeable
-    ) do sDOF_ids, sDOF_to_DOFs, dof_is_amr, amr_DOF_to_closeable
+    sDOF_to_closeable = map(partition(sDOF_gids)) do sDOF_ids
       closeable = falses(length(sDOF_ids))
-      for sDOF in own_to_local(sDOF_ids)
-        # An AGG row depending on a non-closeable AMR slave must be resolved
-        # after that slave's owner's closed row has been exchanged.
-        closeable[sDOF] = all(dataview(sDOF_to_DOFs, sDOF)) do DOF
-          @assert 1 <= DOF <= length(amr_DOF_to_closeable) "Invalid master DOF $DOF in owned AGG constraint $sDOF"
-          DOF > length(dof_is_amr) || !dof_is_amr[DOF] || amr_DOF_to_closeable[DOF]
-        end
-      end
+      closeable[own_to_local(sDOF_ids)] .= true
       return closeable
     end
 
     return sDOF_to_DOFs, sDOF_to_coeffs, sDOF_to_closeable
   end
 
+  # Adapt the precomputed AMR constraint tables passed to this function to the
+  # merged slave ordering and DOF numbering; this callback does not regenerate them.
   function amr_callback(sDOF_to_DOF, sDOF_gids)
 
     amr_sDOF_to_DOFs, amr_sDOF_to_coeffs, sDOF_to_closeable = map(
-      spaces, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, amr_DOF_to_closeable
-    ) do space, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, amr_DOF_to_closeable
+      spaces, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, DOF_to_amr_closeable
+    ) do space, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, DOF_to_amr_closeable
 
       nf = num_free_dofs(space)
       nd = num_dirichlet_dofs(space)
@@ -962,7 +960,7 @@ function generate_merged_space_constraints(
 
       reindexed_DOFs, reindexed_coeffs = GridapDistributed.reindex_tables(p, amr_sDOF_to_DOFs, amr_sDOF_to_coeffs)
 
-      sDOF_to_closeable = amr_DOF_to_closeable[sDOF_to_DOF]
+      sDOF_to_closeable = DOF_to_amr_closeable[sDOF_to_DOF]
 
       return reindexed_DOFs, reindexed_coeffs, sDOF_to_closeable
     end |> tuple_of_arrays

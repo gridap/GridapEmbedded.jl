@@ -127,7 +127,8 @@ function _fill_fdof_to_data!(
   fdof_to_ldof,
   acell_to_acellin,
   acell_to_dof_ids,
-  acell_to_gcell)
+  acell_to_gcell,
+  acell_to_owner=nothing)
 
   # RMK: There can be owned dofs sitting around non-owned 
   # cells that are mapped to an acell for which acellin is
@@ -143,7 +144,11 @@ function _fill_fdof_to_data!(
         fdof = dof
         acell_dof = fdof_to_acell[fdof]
         fdof_to_is_agg[fdof] &= iscut
-        if acell_dof == 0 || (gcell > acell_to_gcell[acell_dof])
+        # Match distributed DOF ownership; use the global cell ID to break ties.
+        if acell_dof == 0 ||
+           (isnothing(acell_to_owner) && gcell > acell_to_gcell[acell_dof]) ||
+           (!isnothing(acell_to_owner) &&
+            (acell_to_owner[acell],gcell) > (acell_to_owner[acell_dof],acell_to_gcell[acell_dof]))
           fdof_to_acell[fdof] = acell
           fdof_to_ldof[fdof] = ldof
         end
