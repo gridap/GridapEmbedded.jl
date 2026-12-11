@@ -534,16 +534,28 @@ function cell_ldof_to_mdof(
   space::FESpaceWithLinearConstraints,
   cell_to_cellin::AbstractVector)
 
-  DOF_to_mDOFs = space.DOF_to_mDOFs
-  cell_ldof_to_dof = space.cell_to_ldof_to_dof
-  n_fdofs = space.n_fdofs
-  n_fmdofs = space.n_fmdofs
-  cell_ldof_to_mdof = map(cell_ldof_to_dof) do ldof_to_dof
-    map(ldof_to_dof) do dof
+  n_fdofs = space.n_free_unconstrained
+  n_fmdofs = num_free_dofs(space)
+  n_mdofs = length(space.mDOF_to_dof)
+  DOF_to_msDOF = FESpaces.generate_DOF_to_msDOF_map(
+    n_fdofs, space.n_dofs_unconstrained, space.mDOF_to_dof, space.sDOF_to_dof
+  )
+  cell_ldof_to_dof = get_cell_dof_ids(space.space)
+  T = eltype(space.cell_to_mdofs.data)
+  cell_ldof_to_mdof = Vector{Vector{T}}(undef,length(cell_ldof_to_dof))
+  for (cell,ldof_to_dof) in enumerate(cell_ldof_to_dof)
+    ldof_to_mdof = Vector{T}(undef,length(ldof_to_dof))
+    for (ldof,dof) in enumerate(ldof_to_dof)
       DOF = _dof_to_DOF(dof,n_fdofs)
-      mDOFs = DOF_to_mDOFs[DOF]
-      length(mDOFs) == 1 ? _DOF_to_dof(mDOFs[1],n_fmdofs) : zero(eltype(mDOFs))
+      msDOF = DOF_to_msDOF[DOF]
+      ldof_to_mdof[ldof] = if msDOF <= n_mdofs
+        _DOF_to_dof(msDOF,n_fmdofs)
+      else
+        mdofs = space.sDOF_to_mdofs[msDOF-n_mdofs]
+        length(mdofs) == 1 ? only(mdofs) : zero(eltype(mdofs))
+      end
     end
+    cell_ldof_to_mdof[cell] = ldof_to_mdof
   end
   for (cell,ldof_to_mdof) in enumerate(cell_ldof_to_mdof)
     if cell_to_cellin[cell] != cell
@@ -693,14 +705,19 @@ function AgFEMSpace(
   trian = get_triangulation(f)
   spaces = local_views(f)
 
-  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = generate_aggregated_space_constraints(
+  sDOF_gids, n_fdofs, n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = generate_aggregated_space_constraints(
     trian, spaces, bgcell_to_bgroot, shfns_g, dofs_g, bgcell_to_gcell
   )
 
   nfmdofs = map(local_length, partition(mfdof_gids))
   aggspaces = map(
-    FESpaces.FESpaceWithLinearConstraints, spaces, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, nfmdofs
-  )
+    spaces, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, n_fdofs, n_ddofs, nfmdofs
+  ) do space, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, n_fdofs, n_ddofs, nfmdofs
+    FESpaces.FESpaceWithLinearConstraints(
+      space, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs;
+      n_fdofs, n_dofs=n_fdofs+n_ddofs, n_fmdofs=nfmdofs
+    )
+  end
 
   metadata = DistributedLinearConstraintsCache(sDOF_gids, mddof_gids)
   return GridapDistributed.DistributedSingleFieldFESpace(
