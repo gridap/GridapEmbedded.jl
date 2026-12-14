@@ -881,22 +881,6 @@ function generate_merged_space_constraints(
   # ghost dofs cannot see if one interior cell is around
   consistent!(PVector(dof_is_agg, partition(gids))) |> wait
 
-  # AMR closeability is local: a ghost AMR slave can be closeable on its owner
-  # but not on the part that needs its constraint.
-  DOF_to_amr_closeable = map(spaces, dof_is_agg, partition(cell_gids)) do space, dof_is_agg, cell_ids
-    nf = num_free_dofs(space)
-    nd = num_dirichlet_dofs(space)
-    closeable = falses(nf + nd)
-    _cell_to_dofs = get_cell_dof_ids(space)
-    for cell in own_to_local(cell_ids)
-      for dof in _cell_to_dofs[cell]
-        closeable[_dof_to_DOF(dof, nf)] = true
-      end
-    end
-    closeable[1:nf] .&= .!dof_is_agg
-    return closeable
-  end
-
   function aggfem_callback(sDOF_to_DOF, sDOF_gids)
 
     # Create aggdof to nldofs mapping (i.e count how many masters every slave dof has)
@@ -959,28 +943,10 @@ function generate_merged_space_constraints(
   # merged slave ordering and DOF numbering; this callback does not regenerate them.
   function amr_callback(sDOF_to_DOF, sDOF_gids)
 
-    amr_sDOF_to_DOFs, amr_sDOF_to_coeffs = map(
-      spaces, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, DOF_to_amr_closeable
-    ) do space, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, DOF_to_amr_closeable
-
-      nf = num_free_dofs(space)
-      nd = num_dirichlet_dofs(space)
-      
-      amr_sDOF_to_DOF = Int32[_dof_to_DOF(d, nf) for d in amr_sDOF_to_dof]
-      p = indexin(sDOF_to_DOF, amr_sDOF_to_DOF)
-      dof_to_DOF_reindex = PosNegReindex(Int32(1):Int32(nf), Int32(nf+1):Int32(nf+nd))
-      DOFs_data = map(amr_sDOF_to_dofs.data) do dof
-        iszero(dof) ? zero(Int32) : Int32(evaluate(dof_to_DOF_reindex, dof))
-      end
-      amr_sDOF_to_DOFs = Table(DOFs_data, amr_sDOF_to_dofs.ptrs)
-
-      p = collect(Int, p)
-      reindexed_DOFs, reindexed_coeffs = amr_sDOF_to_DOFs[p], amr_sDOF_to_coeffs[p]
-
-      sDOF_to_closeable = DOF_to_amr_closeable[sDOF_to_DOF]
-
-      return reindexed_DOFs, reindexed_coeffs
-    end |> tuple_of_arrays
+    amr_sDOF_to_DOFs, amr_sDOF_to_coeffs, _ = map(
+      GridapDistributed.reindex_slave_tables,
+      spaces, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs
+    ) |> tuple_of_arrays
 
     return amr_sDOF_to_DOFs, amr_sDOF_to_coeffs
   end
