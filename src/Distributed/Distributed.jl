@@ -4,6 +4,7 @@ using Gridap
 using GridapDistributed
 using PartitionedArrays
 using FillArrays
+using SparseArrays: nzrange
 
 using Gridap.Arrays
 using Gridap.CellData
@@ -80,7 +81,9 @@ include("DistributedDiscreteGeometries.jl")
 
 include("DistributedSubFacetTriangulations.jl")
 
-include("DistributedAgFEM.jl")
+include("DistributedCellAggregation.jl")
+
+include("DistributedAgFEMSpaces.jl")
 
 include("DistributedQuadratures.jl")
 
