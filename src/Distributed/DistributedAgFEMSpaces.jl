@@ -270,7 +270,7 @@ function generate_merged_space_constraints(
 
     # Remove agg dofs that are ill-posed hanging or masters of well-posed hanging
     amr_only_sDOF = findall(dof->!dof_is_agg[dof], amr_sDOF_to_dof)
-    is_mfdof_of_well_posed_hanging = falses(nfdofs)  # amr masters are always local
+    is_mfdof_of_well_posed_hanging = falses(nfdofs) # amr masters of owned are always local
     for sDOF in amr_only_sDOF
       masters = amr_sDOF_to_dofs[sDOF]
       fmasters = masters[masters .> 0]
