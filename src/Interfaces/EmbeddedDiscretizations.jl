@@ -252,15 +252,65 @@ end
 #  Triangulation(cut,geo,(CUT_IN,IN))
 #end
 
-function Triangulation(cut::EmbeddedDiscretization)
-  Triangulation(cut,PHYSICAL_IN,cut.geo)
+# Restriction to a mask: `Triangulation`, `EmbeddedBoundary` and `GhostSkeleton` take an optional
+# first argument, a mask on the background entities they select (cells for the first two, facets
+# for the ghost skeleton), or a triangulation `Ωt` of the background model, which is turned into
+# one. The mask is combined with the IN/OUT/CUT states, which are computed on the whole model, so
+# the result is the one we would get filtering the unrestricted triangulation.
+
+function Triangulation(cut::EmbeddedDiscretization,args...)
+  Triangulation(Fill(true,num_cells(cut.bgmodel)),cut,args...)
+end
+
+function Triangulation(Ωt::Triangulation,cut::EmbeddedDiscretization,args...)
+  Triangulation(bgcell_mask(Ωt),cut,args...)
+end
+
+function EmbeddedBoundary(cut::EmbeddedDiscretization,args...)
+  EmbeddedBoundary(Fill(true,num_cells(cut.bgmodel)),cut,args...)
+end
+
+function EmbeddedBoundary(Ωt::Triangulation,cut::EmbeddedDiscretization,args...)
+  EmbeddedBoundary(bgcell_mask(Ωt),cut,args...)
+end
+
+function GhostSkeleton(cut::EmbeddedDiscretization,args...)
+  GhostSkeleton(Fill(true,num_facets(cut.bgmodel)),cut,args...)
+end
+
+function GhostSkeleton(Ωt::Triangulation,cut::EmbeddedDiscretization,args...)
+  GhostSkeleton(bgfacet_mask(Ωt),cut,args...)
+end
+
+# Mask on the cells of the background model of `Ωt`, true for the cells of `Ωt`.
+function bgcell_mask(Ωt::Triangulation)
+  model = get_background_model(Ωt)
+  D = num_cell_dims(model)
+  mask = fill(false,num_cells(model))
+  mask[get_glue(Ωt,Val(D)).tface_to_mface] .= true
+  return mask
+end
+
+# Mask on the facets of the background model of `Ωt`, true for the facets whose cells
+# are all in `Ωt`.
+function bgfacet_mask(Ωt::Triangulation)
+  model = get_background_model(Ωt)
+  D = num_cell_dims(model)
+  cell_mask = bgcell_mask(Ωt)
+  facet_to_cells = get_faces(get_grid_topology(model),D-1,D)
+  return map(cells -> all(Reindex(cell_mask),cells),facet_to_cells)
+end
+
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization)
+  Triangulation(mask,cut,PHYSICAL_IN,cut.geo)
 end
 
 """
-    Triangulation(cut::EmbeddedDiscretization[,in_or_out=PHYSICAL_IN])
+    Triangulation([Ωt|cell_mask,]cut::EmbeddedDiscretization[,in_or_out=PHYSICAL_IN])
 
-Creates a triangulation containing the cell and subcells of the embedded domain selected by 
-`in_or_out`.
+Creates a triangulation containing the cell and subcells of the embedded domain selected by
+`in_or_out`. If a triangulation `Ωt` or a mask on the background cells is given, only the
+cells (and subcells) whose background cell is in `Ωt` are kept.
 
 - If only background cells are selected, the result will be a regular Gridap triangulation.
 - If only subcells are selected, the result will be a [`SubCellTriangulation`](@ref).
@@ -268,17 +318,17 @@ Creates a triangulation containing the cell and subcells of the embedded domain 
   containing a [`SubCellTriangulation`](@ref) and a regular Gridap triangulation.
 
 """
-function Triangulation(cut::EmbeddedDiscretization,in_or_out)
-  Triangulation(cut,in_or_out,cut.geo)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out)
+  Triangulation(mask,cut,in_or_out,cut.geo)
 end
 
-function Triangulation(cut::EmbeddedDiscretization,name::String)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,name::String)
   geo = get_geometry(cut.geo,name)
-  Triangulation(cut,PHYSICAL_IN,geo)
+  Triangulation(mask,cut,PHYSICAL_IN,geo)
 end
 
-function Triangulation(cut::EmbeddedDiscretization,geo::CSG.Geometry)
-  Triangulation(cut,PHYSICAL_IN,geo)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,geo::CSG.Geometry)
+  Triangulation(mask,cut,PHYSICAL_IN,geo)
 end
 
 #function Triangulation(cut::EmbeddedDiscretization,name::String,in_or_out)
@@ -289,30 +339,33 @@ end
 #  Triangulation(cut,in_or_out,geo)
 #end
 
-function Triangulation(cut::EmbeddedDiscretization,in_or_out,name::String)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out,name::String)
   geo = get_geometry(cut.geo,name)
-  Triangulation(cut,in_or_out,geo)
+  Triangulation(mask,cut,in_or_out,geo)
 end
 
-function Triangulation(cut::EmbeddedDiscretization,in_or_out::Tuple,geo::CSG.Geometry)
-  trian1 = Triangulation(cut,in_or_out[1],geo)
-  trian2 = Triangulation(cut,in_or_out[2],geo)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out::Tuple,geo::CSG.Geometry)
+  trian1 = Triangulation(mask,cut,in_or_out[1],geo)
+  trian2 = Triangulation(mask,cut,in_or_out[2],geo)
   num_cells(trian1) == 0 ? trian2 : lazy_append(trian1,trian2)
 end
 
-function Triangulation(cut::EmbeddedDiscretization,in_or_out::CutInOrOut,geo::CSG.Geometry)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out::CutInOrOut,geo::CSG.Geometry)
   bgcell_to_inoutcut = compute_bgcell_to_inoutcut(cut,geo)
   subcell_to_inoutcut = lazy_map(Reindex(bgcell_to_inoutcut),cut.subcells.cell_to_bgcell)
   subcell_to_inout = compute_subcell_to_inout(cut,geo)
-  mask = lazy_map( (a,b) -> a==CUT && b==in_or_out.in_or_out, subcell_to_inoutcut, subcell_to_inout   )
-  newsubcells = findall(mask)
+  subcell_to_mask = lazy_map(Reindex(mask),cut.subcells.cell_to_bgcell)
+  subcell_to_keep = lazy_map(
+    (m,a,b) -> m && a==CUT && b==in_or_out.in_or_out, subcell_to_mask, subcell_to_inoutcut, subcell_to_inout
+  )
+  newsubcells = findall(subcell_to_keep)
   st = SubCellData(cut.subcells,newsubcells)
   SubCellTriangulation(st,cut.bgmodel)
 end
 
-function Triangulation(cut::EmbeddedDiscretization,in_or_out::Integer,geo::CSG.Geometry)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out::Integer,geo::CSG.Geometry)
   bgcell_to_inoutcut = compute_bgcell_to_inoutcut(cut,geo)
-  cell_to_mask = collect(Bool,bgcell_to_inoutcut .== in_or_out)
+  cell_to_mask = collect(Bool,(bgcell_to_inoutcut .== in_or_out) .& mask)
   Triangulation(cut.bgmodel,cell_to_mask)
 end
 
@@ -349,9 +402,9 @@ function compute_bgcell_to_active_inoutcut(
   end
 end
 
-function Triangulation(cut::EmbeddedDiscretization,in_or_out::ActiveInOrOut,geo::CSG.Geometry)
+function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out::ActiveInOrOut,geo::CSG.Geometry)
   cell_to_inoutcut = compute_bgcell_to_active_inoutcut(cut, in_or_out, geo)
-  cell_to_mask = map(i -> i==CUT || i==in_or_out.in_or_out, cell_to_inoutcut)
+  cell_to_mask = map((i,m) -> m && (i==CUT || i==in_or_out.in_or_out), cell_to_inoutcut, mask)
   Triangulation(cut.bgmodel,cell_to_mask)
 end
 
@@ -433,21 +486,22 @@ function _compute_inout_complementary(inout_1)
 end
 
 """
-    EmbeddedBoundary(cut::EmbeddedDiscretization)
+    EmbeddedBoundary([Ωt|cell_mask,]cut::EmbeddedDiscretization)
 
 Creates a triangulation containing the cut facets of the embedded domain boundary.
-The result is a [`SubFacetTriangulation`](@ref).
+The result is a [`SubFacetTriangulation`](@ref). If a triangulation `Ωt` or a mask on the 
+background cells is given, only the subfacets whose background cell is in `Ωt` are kept.
 """
-function EmbeddedBoundary(cut::EmbeddedDiscretization)
-  EmbeddedBoundary(cut,cut.geo)
+function EmbeddedBoundary(mask::AbstractVector{Bool},cut::EmbeddedDiscretization)
+  EmbeddedBoundary(mask,cut,cut.geo)
 end
 
-function EmbeddedBoundary(cut::EmbeddedDiscretization,name::String)
+function EmbeddedBoundary(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,name::String)
   geo2 = get_geometry(cut.geo,name)
-  EmbeddedBoundary(cut,geo2)
+  EmbeddedBoundary(mask,cut,geo2)
 end
 
-function EmbeddedBoundary(cut::EmbeddedDiscretization,geo::CSG.Geometry)
+function EmbeddedBoundary(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,geo::CSG.Geometry)
 
   function conversion(data)
     f,name,meta = data
@@ -460,19 +514,20 @@ function EmbeddedBoundary(cut::EmbeddedDiscretization,geo::CSG.Geometry)
   tree = get_tree(geo)
   newtree = replace_data(identity,conversion,tree)
   subfacet_to_inoutcut, orientation = compute_inoutboundary(newtree)
-  newsubfacets = findall(subfacet_to_inoutcut .== INTERFACE)
+  subfacet_to_mask = lazy_map(Reindex(mask),cut.subfacets.cell_to_bgcell)
+  newsubfacets = findall(lazy_map((m,i) -> m && i==INTERFACE, subfacet_to_mask, subfacet_to_inoutcut))
   neworientation = orientation[newsubfacets]
   fst = SubFacetData(cut.subfacets,newsubfacets,neworientation)
   SubFacetTriangulation(fst,cut.bgmodel)
 end
 
-function EmbeddedBoundary(cut::EmbeddedDiscretization,name1::String,name2::String)
+function EmbeddedBoundary(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,name1::String,name2::String)
   geo1 = get_geometry(cut.geo,name1)
   geo2 = get_geometry(cut.geo,name2)
-  EmbeddedBoundary(cut,geo1,geo2)
+  EmbeddedBoundary(mask,cut,geo1,geo2)
 end
 
-function EmbeddedBoundary(cut::EmbeddedDiscretization,geo1::CSG.Geometry,geo2::CSG.Geometry)
+function EmbeddedBoundary(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,geo1::CSG.Geometry,geo2::CSG.Geometry)
 
   function conversion(data)
     f,name,meta = data
@@ -488,47 +543,52 @@ function EmbeddedBoundary(cut::EmbeddedDiscretization,geo1::CSG.Geometry,geo2::C
   newtree2 = replace_data(identity,conversion,tree2)
   subfacet_to_inoutcut1, orientation = compute_inoutboundary(newtree1)
   subfacet_to_inoutcut2 = compute_inoutcut(newtree2)
-  mask = lazy_map( (i,j)->(i==INTERFACE) && (j==INTERFACE), subfacet_to_inoutcut1, subfacet_to_inoutcut2 )
-  newsubfacets = findall( mask )
+  subfacet_to_mask = lazy_map(Reindex(mask),cut.subfacets.cell_to_bgcell)
+  subfacet_to_keep = lazy_map(
+    (m,i,j) -> m && (i==INTERFACE) && (j==INTERFACE), subfacet_to_mask, subfacet_to_inoutcut1, subfacet_to_inoutcut2
+  )
+  newsubfacets = findall(subfacet_to_keep)
   neworientation = orientation[newsubfacets]
   fst = SubFacetData(cut.subfacets,newsubfacets,neworientation)
   SubFacetTriangulation(fst,cut.bgmodel)
 end
 
 """
-    GhostSkeleton(cut::EmbeddedDiscretization[,in_or_out=ACTIVE_IN])
+    GhostSkeleton([Ωt|facet_mask,]cut::EmbeddedDiscretization[,in_or_out=ACTIVE_IN])
 
 Creates a triangulation containing the ghost facets. Ghosts facets are defined as the facets 
 of the **background mesh** that are adjacent to at least one `CUT` background cell.
+If a triangulation `Ωt` or a mask on the background facets is given, only the ghost facets 
+in the mask are kept. A facet is in `Ωt` if all its cells are.
 
 Mostly used for CUT-FEM stabilisation. 
 """
-function GhostSkeleton(cut::EmbeddedDiscretization)
-  GhostSkeleton(cut,ACTIVE_IN)
+function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization)
+  GhostSkeleton(mask,cut,ACTIVE_IN)
 end
 
-function GhostSkeleton(cut::EmbeddedDiscretization,in_or_out)
-  GhostSkeleton(cut,in_or_out,cut.geo)
+function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out)
+  GhostSkeleton(mask,cut,in_or_out,cut.geo)
 end
 
-function GhostSkeleton(cut::EmbeddedDiscretization,name::String)
-  GhostSkeleton(cut,ACTIVE_IN,name)
+function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,name::String)
+  GhostSkeleton(mask,cut,ACTIVE_IN,name)
 end
 
-function GhostSkeleton(cut::EmbeddedDiscretization,geo::CSG.Geometry)
-  GhostSkeleton(cut,ACTIVE_IN,geo)
+function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,geo::CSG.Geometry)
+  GhostSkeleton(mask,cut,ACTIVE_IN,geo)
 end
 
-function GhostSkeleton(cut::EmbeddedDiscretization,in_or_out,name::String)
+function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out,name::String)
   geo = get_geometry(cut.geo,name)
-  GhostSkeleton(cut,in_or_out,geo)
+  GhostSkeleton(mask,cut,in_or_out,geo)
 end
 
-function GhostSkeleton(cut::EmbeddedDiscretization,in_or_out::Integer,geo::CSG.Geometry) 
-  GhostSkeleton(cut,ActiveInOrOut(in_or_out),geo)
+function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out::Integer,geo::CSG.Geometry) 
+  GhostSkeleton(mask,cut,ActiveInOrOut(in_or_out),geo)
 end
 
-function GhostSkeleton(cut::EmbeddedDiscretization,in_or_out,geo::CSG.Geometry)
+function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out,geo::CSG.Geometry)
   @notimplementedif in_or_out in (PHYSICAL_IN,PHYSICAL_OUT) """
     Not implemented but not needed in practice. Ghost stabilization can be integrated in full facets.
   """
@@ -542,6 +602,7 @@ function GhostSkeleton(cut::EmbeddedDiscretization,in_or_out,geo::CSG.Geometry)
   facet_to_cells = Table(get_faces(topo,D-1,D))
   facet_to_mask = fill(false,length(facet_to_cells))
   _fill_ghost_skeleton_mask!(facet_to_mask,facet_to_cells,cell_to_inoutcut,in_or_out.in_or_out)
+  facet_to_mask .&= mask
 
   SkeletonTriangulation(model,facet_to_mask)
 end

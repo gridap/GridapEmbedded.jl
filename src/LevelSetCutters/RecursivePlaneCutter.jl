@@ -65,15 +65,14 @@ end
 function _levelset_values(cutter::RecursivePlaneCutter,grid::Grid,geom::DiscreteGeometry)
   ls_to_point_to_value, oid_to_ls = _find_unique_leaves(get_tree(geom))
   snap(v) = abs(v) <= cutter.atol ? zero(v) : v
-  map(values -> map(snap,values),ls_to_point_to_value), oid_to_ls
+  map(values -> _map_values(snap,values),ls_to_point_to_value), oid_to_ls
 end
 
 function _compute_bgcell_to_inoutcut(cutter::RecursivePlaneCutter,grid::Grid,geom)
   ugrid = UnstructuredGrid(grid)
   ls_to_point_to_value, oid_to_ls = _levelset_values(cutter,ugrid,geom)
-  cell_to_points = get_cell_node_ids(ugrid)
   ls_to_cell_to_inoutcut = [
-    _compute_in_out_or_cut(cell_to_points,point_to_value) for point_to_value in ls_to_point_to_value]
+    _compute_in_out_or_cut(ugrid,point_to_value) for point_to_value in ls_to_point_to_value]
   function conversion(data)
     f,name,meta = data
     ls_to_cell_to_inoutcut[oid_to_ls[objectid(f)]], name, meta

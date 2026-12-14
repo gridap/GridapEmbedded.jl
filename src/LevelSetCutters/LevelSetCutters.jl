@@ -17,6 +17,7 @@ using GridapEmbedded.Interfaces: merge_sub_face_data
 using GridapEmbedded.Interfaces: compute_inoutcut
 using GridapEmbedded.Interfaces: SubCellTriangulation, SubFacetTriangulation
 using GridapEmbedded.Interfaces: SubFaceTriangulation
+using GridapEmbedded.Interfaces: bgcell_mask
 
 using LinearAlgebra
 using MiniQhull
@@ -209,10 +210,8 @@ function _compute_ls_to_bgcell_to_inoutcut(grid,geom::DiscreteGeometry)
   ugrid = UnstructuredGrid(grid)
   tree = get_tree(geom)
   ls_to_point_to_value, oid_to_ls = _find_unique_leaves(tree)
-  cell_to_points = get_cell_node_ids(ugrid)
   ls_to_cell_to_inoutcut = [
-    _compute_in_out_or_cut(cell_to_points,point_to_value)
-    for point_to_value in ls_to_point_to_value]
+    _compute_in_out_or_cut(ugrid,point_to_value) for point_to_value in ls_to_point_to_value]
   ls_to_cell_to_inoutcut, tree, oid_to_ls
 end
 

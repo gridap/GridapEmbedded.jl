@@ -18,15 +18,15 @@ function _initial_sub_triangulation(grid::UnstructuredGrid,ls_to_point_to_value)
     _extract_grid_of_cut_cells(grid,ls_to_point_to_value)
   subtrian, ls_to_subpoint_to_value =
     _simplexify_and_isolate_cells_in_cutgrid(cutgrid,ls_to_cutpoint_to_value)
+  for (subpoint_to_value,point_to_value) in zip(ls_to_subpoint_to_value,ls_to_point_to_value)
+    _silence_outside_domain!(subpoint_to_value,subtrian,grid,point_to_value)
+  end
   subtrian, ls_to_subpoint_to_value, ls_to_bgcell_to_inoutcut
 end
 
 function _extract_grid_of_cut_cells(grid,ls_to_point_to_value)
-  cell_to_points = get_cell_node_ids(grid)
-
   ls_to_cell_to_inoutcut = [
-    _compute_in_out_or_cut(cell_to_points,point_to_value)
-    for point_to_value in ls_to_point_to_value]
+    _compute_in_out_or_cut(grid,point_to_value) for point_to_value in ls_to_point_to_value]
 
   cutcell_to_cell = _find_cut_cells(ls_to_cell_to_inoutcut)
 
@@ -36,6 +36,31 @@ function _extract_grid_of_cut_cells(grid,ls_to_point_to_value)
     point_to_value[cutgrid.node_to_parent_node] for point_to_value in ls_to_point_to_value ]
 
   return cutgrid, ls_to_cutpoint_to_value, ls_to_cell_to_inoutcut
+end
+
+# A level set defined on a subdomain (`SubdomainValues`) is OUT outside of it
+function _compute_in_out_or_cut(grid::Grid,point_to_value::AbstractVector)
+  _compute_in_out_or_cut(get_cell_node_ids(grid),point_to_value)
+end
+
+function _compute_in_out_or_cut(grid::Grid,point_to_value::SubdomainValues)
+  cell_to_inoutcut = _compute_in_out_or_cut(grid,point_to_value.values)
+  cell_to_inoutcut[.!_domain_mask(point_to_value.domain,grid)] .= OUT
+  cell_to_inoutcut
+end
+
+# ... and it never cuts there: its values at the subpoints of those cells are set to a positive
+# constant. Subpoints are not shared between cells, so this does not change the level set elsewhere.
+_silence_outside_domain!(subpoint_to_value,subcells,grid,point_to_value::AbstractVector) = subpoint_to_value
+
+function _silence_outside_domain!(subpoint_to_value,subcells,grid,point_to_value::SubdomainValues)
+  mask = _domain_mask(point_to_value.domain,grid)
+  for (cell,points) in zip(subcells.cell_to_bgcell,subcells.cell_to_points)
+    if !mask[cell]
+      subpoint_to_value[points] .= one(eltype(subpoint_to_value))
+    end
+  end
+  subpoint_to_value
 end
 
 # IN/OUT/CUT of every cell from the values of the level set at its nodes (no lookup table

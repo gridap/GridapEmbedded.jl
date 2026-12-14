@@ -16,4 +16,6 @@ using Test
 
 @testset "RecursivePlaneCutter" begin include("RecursivePlaneCutterTests.jl") end
 
+@testset "SubdomainLevelSets" begin include("SubdomainLevelSetsTests.jl") end
+
 end # module

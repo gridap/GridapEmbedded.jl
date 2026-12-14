@@ -9,6 +9,7 @@
 
     DiscreteGeometry(φh::FEFunction,model::DiscreteModel;name::String="")
     DiscreteGeometry(f::Function,model::DiscreteModel;name::String="")
+    DiscreteGeometry(f::Function,Ω::Triangulation;name::String="")
 
 """
 struct DiscreteGeometry{D,T} <: CSG.Geometry
@@ -78,11 +79,45 @@ function DiscreteGeometry(f::Function,model::DiscreteModel;name::String="")
   discretize(geo,model)
 end
 
+function DiscreteGeometry(f::Function,Ω::Triangulation;name::String="")
+  geo = AnalyticalGeometry(f;name=name)
+  discretize(geo,Ω)
+end
+
 function DiscreteGeometry(
   point_to_value::AbstractVector,point_to_coords::AbstractVector;name::String="")
   data = (point_to_value,name,nothing)
   tree = Leaf(data)
   DiscreteGeometry(tree,point_to_coords)
+end
+
+# Level sets defined on a subdomain
+
+struct SubdomainValues{T,A<:AbstractVector{T},B<:Triangulation} <: AbstractVector{T}
+  values::A
+  domain::B
+end
+
+Base.size(a::SubdomainValues) = size(a.values)
+Base.getindex(a::SubdomainValues,i::Integer) = a.values[i]
+Base.IndexStyle(::Type{<:SubdomainValues}) = IndexLinear()
+
+_map_values(f,a::AbstractVector) = map(f,a)
+_map_values(f,a::SubdomainValues) = SubdomainValues(map(f,a.values),a.domain)
+
+function discretize(a::AnalyticalGeometry,Ω::Triangulation)
+  geo = discretize(a,get_background_model(Ω))
+  tree = get_tree(geo)
+  j_to_ls, oid_to_j = _find_unique_leaves(tree)
+  j_to_sls = [ SubdomainValues(ls,Ω) for ls in j_to_ls ]
+
+  function conversion(data)
+    ls,name,meta = data
+    j_to_sls[oid_to_j[objectid(ls)]], name, meta
+  end
+
+  newtree = replace_data(identity,conversion,tree)
+  DiscreteGeometry(newtree,geo.point_to_coords)
 end
 
 # NOTE 1: This assumes that the level set φh is 1st order, i.e that there is a 1-to-1 correspondence
@@ -91,9 +126,35 @@ end
 # of time to use higher order, but cuts could actually be wrong.
 # This might be developped in the future.
 # NOTE 2: When φh has complex-valued DOFs, we define the geometry using the real part of the dofs.
-function DiscreteGeometry(
-  φh::CellField,model::DiscreteModel;name::String="")
-  point_to_value = real(get_free_dof_values(φh))
-  point_to_coords = collect1d(get_node_coordinates(model))
-  DiscreteGeometry(point_to_value,point_to_coords;name)
+function DiscreteGeometry(φh::CellField,model::DiscreteModel;name::String="")
+  Ω, Ωbg = get_triangulation(φh), Triangulation(model)
+  @check is_change_possible(Ω,Ωbg) "φh must be defined on a triangulation of model"
+  grid = get_grid(model)
+  T = real(eltype(get_free_dof_values(φh)))
+  point_to_value = ones(T,num_nodes(grid)) # nodes outside Ω: ignored
+  for (nodes,values) in zip(get_cell_node_ids(grid),get_cell_dof_values(φh,Ωbg))
+    if !isempty(values) # cells outside Ω have no dofs
+      point_to_value[nodes] .= real.(values)
+    end
+  end
+  point_to_coords = collect1d(get_node_coordinates(grid))
+  covers_model = num_cells(Ω) == num_cells(model)
+  values = covers_model ? point_to_value : SubdomainValues(point_to_value,Ω)
+  DiscreteGeometry(values,point_to_coords;name)
+end
+
+# Mask on the cells of `grid`, which are the d-faces of the background model (d = num_cell_dims(grid)),
+# true for the d-faces in the closure of `Ω`.
+function _domain_mask(Ω::Triangulation,grid::Grid)
+  model = get_background_model(Ω)
+  D, d = num_cell_dims(model), num_cell_dims(grid)
+  @check num_cells(grid) == num_faces(model,d)
+  mask = fill(false,num_cells(grid))
+  cell_to_faces = get_faces(get_grid_topology(model),D,d)
+  for (faces,in_Ω) in zip(cell_to_faces,bgcell_mask(Ω))
+    if in_Ω
+      mask[faces] .= true
+    end
+  end
+  mask
 end
