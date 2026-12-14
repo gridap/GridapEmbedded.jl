@@ -93,18 +93,17 @@ end
 # This respects the input triangulation, without adding back all the ghosts
 function MyFESpace(
   trian::GridapDistributed.DistributedTriangulation,reffe,spaces,
-  n_fdofs,n_ddofs,gids,
+  gids,
   mDOF_to_dof,sDOF_to_dof,sDOF_to_mdofs,sDOF_to_coeffs;
   split_own_and_ghost=false,constraint=nothing,kwargs...
 )
-  myfespaces = map(mDOF_to_dof,sDOF_to_dof,sDOF_to_mdofs,sDOF_to_coeffs,spaces,n_fdofs,n_ddofs) do mDOF_to_dof,sDOF_to_dof,sDOF_to_mdofs,sDOF_to_coeffs,spaces,n_fdofs,n_ddofs
+  myfespaces = map(mDOF_to_dof,sDOF_to_dof,sDOF_to_mdofs,sDOF_to_coeffs,spaces,partition(gids)) do mDOF_to_dof,sDOF_to_dof,sDOF_to_mdofs,sDOF_to_coeffs,spaces,ids
     FESpaceWithLinearConstraints(spaces,
                                  mDOF_to_dof,
                                  sDOF_to_dof,
                                  sDOF_to_mdofs,
-                                 sDOF_to_coeffs,
-                                 n_fdofs = n_fdofs,
-                                 n_dofs = n_fdofs + n_ddofs)
+                                 sDOF_to_coeffs;
+                                 n_fmdofs=local_length(ids))
   end
   vector_type = GridapDistributed._find_vector_type(myfespaces,gids;split_own_and_ghost=split_own_and_ghost)
   space = GridapDistributed.DistributedSingleFieldFESpace(myfespaces,gids,trian,vector_type)
@@ -400,11 +399,11 @@ function generate_agfem_constraints(trian, spaces, bgcell_to_groot)
   # not affect below, because the bgcell_to_bgroot is only queried
   # on owned cells
   bgcell_to_bgroot = _local_aggregates(bgcell_to_groot,cell_gids)
-  sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs = 
+  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs = 
   GridapEmbedded.Distributed.generate_aggregated_space_constraints(
     trian, spaces, bgcell_to_bgroot, shfns, dofs, bgcell_to_gcell
   )
-  return sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs
+  return sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs
 end
 
 function generate_merged_constraints(trian, 
@@ -431,7 +430,7 @@ function generate_merged_constraints(trian,
   # not affect below, because the bgcell_to_bgroot is only queried
   # on owned cells
   bgcell_to_bgroot = _local_aggregates(bgcell_to_groot,cell_gids)
-  sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = 
+  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = 
     GridapEmbedded.Distributed.generate_merged_space_constraints(
       trian, 
       spaces, 
@@ -443,7 +442,7 @@ function generate_merged_constraints(trian,
       amr_sDOF_to_dofs, 
       amr_sDOF_to_coeffs
     )
-  return sDOF_gids, new_n_fdofs, new_n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs
+  return sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs
 end
 
 # ---------------------------------------------------------------------------
@@ -710,7 +709,7 @@ function solve_on_model(model,cutgeo,geo,geometry::UnfittedGeometry;
   # 2. Generate AGG constraints
 
   # 2.1. Generate AGG constraints (properly)
-  agg_sDOF_gids, new_n_fdofs, new_n_ddofs, agg_mfdof_gids, agg_mddof_gids, agg_mDOF_to_dof, agg_sDOF_to_dof, agg_sDOF_to_mdofs, agg_sDOF_to_coeffs = 
+  agg_sDOF_gids, agg_mfdof_gids, agg_mddof_gids, agg_mDOF_to_dof, agg_sDOF_to_dof, agg_sDOF_to_mdofs, agg_sDOF_to_coeffs = 
     generate_merged_constraints(Ωa, 
                                 spaces, 
                                 cell_to_root, 
@@ -721,7 +720,7 @@ function solve_on_model(model,cutgeo,geo,geometry::UnfittedGeometry;
   u, f, ud = problem
 
   V = MyFESpace(
-    Ωa,reffe,spaces,new_n_fdofs,new_n_ddofs,agg_mfdof_gids,
+    Ωa,reffe,spaces,agg_mfdof_gids,
     agg_mDOF_to_dof,agg_sDOF_to_dof,agg_sDOF_to_mdofs,agg_sDOF_to_coeffs
   )
 

@@ -94,7 +94,7 @@ spaces, ids = map(ranks,local_views(V)) do r, V
     )
   end
   Vc = FESpaces.FESpaceWithLinearConstraints(
-    V, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, n_fmdofs
+    V, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs; n_fmdofs
   )
   return Vc, ids
 end |> tuple_of_arrays

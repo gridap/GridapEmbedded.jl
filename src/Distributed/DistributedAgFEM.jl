@@ -534,11 +534,11 @@ function cell_ldof_to_mdof(
   space::FESpaceWithLinearConstraints,
   cell_to_cellin::AbstractVector)
 
-  n_fdofs = space.n_free_unconstrained
+  n_fdofs = num_free_dofs(space.space)
   n_fmdofs = num_free_dofs(space)
   n_mdofs = length(space.mDOF_to_dof)
   DOF_to_msDOF = FESpaces.generate_DOF_to_msDOF_map(
-    n_fdofs, space.n_dofs_unconstrained, space.mDOF_to_dof, space.sDOF_to_dof
+    space.space, space.mDOF_to_dof, space.sDOF_to_dof
   )
   cell_ldof_to_dof = get_cell_dof_ids(space.space)
   T = eltype(space.cell_to_mdofs.data)
@@ -705,17 +705,16 @@ function AgFEMSpace(
   trian = get_triangulation(f)
   spaces = local_views(f)
 
-  sDOF_gids, n_fdofs, n_ddofs, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = generate_aggregated_space_constraints(
+  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = generate_aggregated_space_constraints(
     trian, spaces, bgcell_to_bgroot, shfns_g, dofs_g, bgcell_to_gcell
   )
 
   nfmdofs = map(local_length, partition(mfdof_gids))
   aggspaces = map(
-    spaces, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, n_fdofs, n_ddofs, nfmdofs
-  ) do space, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, n_fdofs, n_ddofs, nfmdofs
+    spaces, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, nfmdofs
+  ) do space, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, nfmdofs
     FESpaces.FESpaceWithLinearConstraints(
-      space, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs;
-      n_fdofs, n_dofs=n_fdofs+n_ddofs, n_fmdofs=nfmdofs
+      space, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs; n_fmdofs = nfmdofs
     )
   end
 
@@ -953,14 +952,14 @@ function generate_merged_space_constraints(
       return closeable
     end
 
-    return sDOF_to_DOFs, sDOF_to_coeffs, sDOF_to_closeable
+    return sDOF_to_DOFs, sDOF_to_coeffs
   end
 
   # Adapt the precomputed AMR constraint tables passed to this function to the
   # merged slave ordering and DOF numbering; this callback does not regenerate them.
   function amr_callback(sDOF_to_DOF, sDOF_gids)
 
-    amr_sDOF_to_DOFs, amr_sDOF_to_coeffs, sDOF_to_closeable = map(
+    amr_sDOF_to_DOFs, amr_sDOF_to_coeffs = map(
       spaces, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, DOF_to_amr_closeable
     ) do space, sDOF_to_DOF, amr_sDOF_to_dof, amr_sDOF_to_dofs, amr_sDOF_to_coeffs, DOF_to_amr_closeable
 
@@ -975,14 +974,15 @@ function generate_merged_space_constraints(
       end
       amr_sDOF_to_DOFs = Table(DOFs_data, amr_sDOF_to_dofs.ptrs)
 
-      reindexed_DOFs, reindexed_coeffs = GridapDistributed.reindex_tables(p, amr_sDOF_to_DOFs, amr_sDOF_to_coeffs)
+      p = collect(Int, p)
+      reindexed_DOFs, reindexed_coeffs = amr_sDOF_to_DOFs[p], amr_sDOF_to_coeffs[p]
 
       sDOF_to_closeable = DOF_to_amr_closeable[sDOF_to_DOF]
 
-      return reindexed_DOFs, reindexed_coeffs, sDOF_to_closeable
+      return reindexed_DOFs, reindexed_coeffs
     end |> tuple_of_arrays
 
-    return amr_sDOF_to_DOFs, amr_sDOF_to_coeffs, sDOF_to_closeable
+    return amr_sDOF_to_DOFs, amr_sDOF_to_coeffs
   end
 
   dof_to_constraint = map(dof_is_amr,dof_is_agg) do dof_is_amr, dof_is_agg
