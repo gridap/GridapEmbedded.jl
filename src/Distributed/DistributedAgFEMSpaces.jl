@@ -341,12 +341,6 @@ function generate_merged_space_constraints(
       return Table(sDOF_to_DOFs_data,ptrs), Table(sDOF_to_coeffs_data,ptrs)
     end |> tuple_of_arrays
 
-    sDOF_to_closeable = map(partition(sDOF_gids)) do sDOF_ids
-      closeable = falses(length(sDOF_ids))
-      closeable[own_to_local(sDOF_ids)] .= true
-      return closeable
-    end
-
     return sDOF_to_DOFs, sDOF_to_coeffs
   end
 
