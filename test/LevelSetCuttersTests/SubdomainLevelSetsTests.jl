@@ -19,24 +19,6 @@ function box_cells(model,(x0,x1,y0,y1))
   findall(inbox,collect1d(get_cell_coordinates(model)))
 end
 
-# Facets between Ω1 and Ω2, seen from Ω1
-function interface_facets(Ω1,Ω2)
-  model = get_background_model(Ω1)
-  D = num_cell_dims(model)
-  in1, in2 = falses(num_cells(model)), falses(num_cells(model))
-  in1[bgcells(Ω1)] .= true; in2[bgcells(Ω2)] .= true
-  facets, facet_to_lcell = Int[], ones(Int8,num_faces(model,D-1))
-  for (facet,cells) in enumerate(get_faces(get_grid_topology(model),D-1,D))
-    length(cells) == 2 || continue
-    for (lcell,(c1,c2)) in enumerate(((cells[1],cells[2]),(cells[2],cells[1])))
-      if in1[c1] && in2[c2]
-        push!(facets,facet); facet_to_lcell[facet] = lcell
-      end
-    end
-  end
-  BoundaryTriangulation(model,facets,facet_to_lcell)
-end
-
 n = 10; h = 1/n
 model = CartesianDiscreteModel((0,1,0,1),(n,n))
 cells_φ = box_cells(model,(0.3,0.7,0.3,0.7))   # D_φ = [0.3,0.7]²
@@ -63,7 +45,7 @@ for cutter in (LevelSetCutter(),RecursivePlaneCutter())
   Ω = Triangulation(cutgeo,PHYSICAL)
   Ωact = Triangulation(cutgeo,ACTIVE)
   Γ = EmbeddedBoundary(cutgeo)
-  Γr = BoundaryTriangulation(interface_facets(Ωr,Ωφ),cut_facets(cutter,model,geo),PHYSICAL_OUT,geo)
+  Γr = BoundaryTriangulation(Interface(Ωr,Ωφ).⁺,cut_facets(cutter,model,geo),PHYSICAL_OUT,geo)
   Ωφ_in = Triangulation(cutgeo,PHYSICAL,"φ")
 
   @test area(Ωφ_in) ≈ 0.16 - 0.27^2/2
@@ -85,7 +67,7 @@ cutgeo = cut(model,geo)
 Ωact = Triangulation(cutgeo,ACTIVE)
 Γ = EmbeddedBoundary(cutgeo)
 Γg = GhostSkeleton(cutgeo)
-Γr = BoundaryTriangulation(interface_facets(Ωr,Ωφ),cut_facets(model,geo),PHYSICAL_OUT,geo)
+Γr = BoundaryTriangulation(Interface(Ωr,Ωφ).⁺,cut_facets(model,geo),PHYSICAL_OUT,geo)
 
 u(x) = x[1] + 2x[2] - 0.5
 V = FESpace(Ωact,ReferenceFE(lagrangian,Float64,1),dirichlet_tags="boundary")
