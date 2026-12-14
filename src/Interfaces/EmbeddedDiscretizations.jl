@@ -258,6 +258,19 @@ end
 # one. The mask is combined with the IN/OUT/CUT states, which are computed on the whole model, so
 # the result is the one we would get filtering the unrestricted triangulation.
 
+"""
+    Triangulation([Ωt|cell_mask,]cut::EmbeddedDiscretization[,in_or_out=PHYSICAL_IN])
+
+Creates a triangulation containing the cell and subcells of the embedded domain selected by
+`in_or_out`. If a triangulation `Ωt` or a mask on the background cells is given, only the
+cells (and subcells) whose background cell is in `Ωt` are kept.
+
+- If only background cells are selected, the result will be a regular Gridap triangulation.
+- If only subcells are selected, the result will be a [`SubCellTriangulation`](@ref).
+- If both background cells and subcells are selected, the result will be an `AppendedTriangulation`, 
+  containing a [`SubCellTriangulation`](@ref) and a regular Gridap triangulation.
+
+"""
 function Triangulation(cut::EmbeddedDiscretization,args...)
   Triangulation(Fill(true,num_cells(cut.bgmodel)),cut,args...)
 end
@@ -266,6 +279,13 @@ function Triangulation(Ωt::Triangulation,cut::EmbeddedDiscretization,args...)
   Triangulation(bgcell_mask(Ωt),cut,args...)
 end
 
+"""
+    EmbeddedBoundary([Ωt|cell_mask,]cut::EmbeddedDiscretization)
+
+Creates a triangulation containing the cut facets of the embedded domain boundary.
+The result is a [`SubFacetTriangulation`](@ref). If a triangulation `Ωt` or a mask on the 
+background cells is given, only the subfacets whose background cell is in `Ωt` are kept.
+"""
 function EmbeddedBoundary(cut::EmbeddedDiscretization,args...)
   EmbeddedBoundary(Fill(true,num_cells(cut.bgmodel)),cut,args...)
 end
@@ -274,6 +294,16 @@ function EmbeddedBoundary(Ωt::Triangulation,cut::EmbeddedDiscretization,args...
   EmbeddedBoundary(bgcell_mask(Ωt),cut,args...)
 end
 
+"""
+    GhostSkeleton([Ωt|facet_mask,]cut::EmbeddedDiscretization[,in_or_out=ACTIVE_IN])
+
+Creates a triangulation containing the ghost facets. Ghosts facets are defined as the facets 
+of the **background mesh** that are adjacent to at least one `CUT` background cell.
+If a triangulation `Ωt` or a mask on the background facets is given, only the ghost facets 
+in the mask are kept. A facet is in `Ωt` if all its cells are.
+
+Mostly used for CUT-FEM stabilisation. 
+"""
 function GhostSkeleton(cut::EmbeddedDiscretization,args...)
   GhostSkeleton(Fill(true,num_facets(cut.bgmodel)),cut,args...)
 end
@@ -305,19 +335,6 @@ function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization)
   Triangulation(mask,cut,PHYSICAL_IN,cut.geo)
 end
 
-"""
-    Triangulation([Ωt|cell_mask,]cut::EmbeddedDiscretization[,in_or_out=PHYSICAL_IN])
-
-Creates a triangulation containing the cell and subcells of the embedded domain selected by
-`in_or_out`. If a triangulation `Ωt` or a mask on the background cells is given, only the
-cells (and subcells) whose background cell is in `Ωt` are kept.
-
-- If only background cells are selected, the result will be a regular Gridap triangulation.
-- If only subcells are selected, the result will be a [`SubCellTriangulation`](@ref).
-- If both background cells and subcells are selected, the result will be an `AppendedTriangulation`, 
-  containing a [`SubCellTriangulation`](@ref) and a regular Gridap triangulation.
-
-"""
 function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization,in_or_out)
   Triangulation(mask,cut,in_or_out,cut.geo)
 end
@@ -485,13 +502,6 @@ function _compute_inout_complementary(inout_1)
   end
 end
 
-"""
-    EmbeddedBoundary([Ωt|cell_mask,]cut::EmbeddedDiscretization)
-
-Creates a triangulation containing the cut facets of the embedded domain boundary.
-The result is a [`SubFacetTriangulation`](@ref). If a triangulation `Ωt` or a mask on the 
-background cells is given, only the subfacets whose background cell is in `Ωt` are kept.
-"""
 function EmbeddedBoundary(mask::AbstractVector{Bool},cut::EmbeddedDiscretization)
   EmbeddedBoundary(mask,cut,cut.geo)
 end
@@ -553,16 +563,6 @@ function EmbeddedBoundary(mask::AbstractVector{Bool},cut::EmbeddedDiscretization
   SubFacetTriangulation(fst,cut.bgmodel)
 end
 
-"""
-    GhostSkeleton([Ωt|facet_mask,]cut::EmbeddedDiscretization[,in_or_out=ACTIVE_IN])
-
-Creates a triangulation containing the ghost facets. Ghosts facets are defined as the facets 
-of the **background mesh** that are adjacent to at least one `CUT` background cell.
-If a triangulation `Ωt` or a mask on the background facets is given, only the ghost facets 
-in the mask are kept. A facet is in `Ωt` if all its cells are.
-
-Mostly used for CUT-FEM stabilisation. 
-"""
 function GhostSkeleton(mask::AbstractVector{Bool},cut::EmbeddedDiscretization)
   GhostSkeleton(mask,cut,ACTIVE_IN)
 end
