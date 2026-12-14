@@ -23,6 +23,19 @@ function discretize(a::AnalyticalGeometry,model::DistributedDiscreteModel)
   DistributedDiscreteGeometry(geometries)
 end
 
+function DiscreteGeometry(f::Function,Ω::DistributedTriangulation;name::String="")
+  geo = AnalyticalGeometry(f;name=name)
+  discretize(geo,Ω)
+end
+
+# The local domains need the ghost cells, so that all parts agree on the cut ghost cells
+function discretize(a::AnalyticalGeometry,Ω::DistributedTriangulation)
+  geometries = map(local_views(add_ghost_cells(Ω))) do Ω
+    discretize(a,Ω)
+  end
+  DistributedDiscreteGeometry(geometries)
+end
+
 function cut(
   cutter::Cutter,bgmodel::DistributedDiscreteModel,geom::DistributedDiscreteGeometry
 )
@@ -52,6 +65,15 @@ for TT in (:Triangulation,:SkeletonTriangulation,:BoundaryTriangulation,:Embedde
       gids  = get_cell_gids(model)
       trians = map(local_views(cutgeo),local_views(geom),partition(gids)) do cutgeo, geom, gids
         $TT(portion,gids,cutgeo,cutinorout,geom)
+      end
+      DistributedTriangulation(trians,model)
+    end
+
+    function $TT(portion,Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,cutinorout,geom::DistributedDiscreteGeometry)
+      model = get_background_model(cutgeo)
+      gids  = get_cell_gids(model)
+      trians = map(local_views(add_ghost_cells(Ωt)),local_views(cutgeo),local_views(geom),partition(gids)) do Ωt, cutgeo, geom, gids
+        $TT(portion,gids,Ωt,cutgeo,cutinorout,geom)
       end
       DistributedTriangulation(trians,model)
     end

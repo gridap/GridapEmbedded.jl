@@ -88,6 +88,37 @@ for TT in (:Triangulation,:SkeletonTriangulation,:BoundaryTriangulation,:Embedde
   end
 end
 
+# Restriction to a triangulation Ωt of the background model. The local masks are built from Ωt
+# with its ghost cells, so that they are consistent across parts. Ghosts are then filtered as above.
+
+function Triangulation(
+  Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,in_or_out::ActiveInOrOut,args...
+)
+  Triangulation(WithGhost(),Ωt,cutgeo,in_or_out,args...)
+end
+
+for TT in (:Triangulation,:EmbeddedBoundary,:GhostSkeleton)
+  @eval begin
+    function $TT(Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,args...)
+      $TT(NoGhost(),Ωt,cutgeo,args...)
+    end
+
+    function $TT(portion,Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,args...)
+      model = get_background_model(cutgeo)
+      gids  = get_cell_gids(model)
+      trians = map(local_views(add_ghost_cells(Ωt)),local_views(cutgeo),partition(gids)) do Ωt, cutgeo, gids
+        $TT(portion,gids,Ωt,cutgeo,args...)
+      end
+      DistributedTriangulation(trians,model)
+    end
+
+    function $TT(portion,gids::AbstractLocalIndices,Ωt::Triangulation,cutgeo::AbstractEmbeddedDiscretization,args...)
+      trian = $TT(Ωt,cutgeo,args...)
+      filter_cells_when_needed(portion,gids,trian)
+    end
+  end
+end
+
 # TODO: This should go to GridapDistributed
 function get_tangent_vector(a::DistributedTriangulation)
   fields = map(get_tangent_vector,local_views(a))

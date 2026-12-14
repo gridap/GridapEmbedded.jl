@@ -10,6 +10,7 @@ include("../DistributedDiscreteGeometryPoissonTest.jl")
 include("../DistributedLSDiscreteGeometryPoissonTest.jl")
 include("../PeriodicDistributedDiscreteGeometryPoissonTest.jl")
 include("../GeometricalDifferentiationTests.jl")
+include("../SubdomainLevelSetsTests.jl")
 
 if ! MPI.Initialized()
   MPI.Init()
@@ -33,6 +34,10 @@ function all_tests(distribute,parts)
   PArrays.tic!(t)
   DistributedLSDiscreteGeometryPoissonTest.main(distribute,parts,cells=(21,21))
   PArrays.toc!(t,"DistributedLSDiscreteGeometryPoissonTest")
+
+  PArrays.tic!(t)
+  DistributedSubdomainLevelSetsTests.main(distribute,parts)
+  PArrays.toc!(t,"DistributedSubdomainLevelSets")
 
   ## Disabled due to Issue #87
   # PArrays.tic!(t)

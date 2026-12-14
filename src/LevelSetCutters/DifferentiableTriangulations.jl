@@ -394,22 +394,19 @@ function extract_dualized_cell_values(
   return cell_to_values
 end
 
-# φh lives on a body-fitted triangulation Ω of `bgmodel` (the whole model, or the domain of
-# a level set defined on a subdomain): it is evaluated on the cells of Ω and extended to bgmodel.
 function extract_dualized_cell_values(
   bgmodel::DiscreteModel,
   φh::CellField,
 )
   @assert isa(DomainStyle(φh),ReferenceDomain)
-  Ω = get_triangulation(φh)
-  cell_to_polys = expand_cell_data(get_polytopes(Ω),get_cell_type(Ω))
-  cell_to_rcoords = lazy_map(get_vertex_coordinates,cell_to_polys)
-  cell_to_fields = CellData.get_data(φh)
-  cell_to_values = lazy_map(evaluate,cell_to_fields,cell_to_rcoords)
+  bg_ctypes = get_cell_type(bgmodel)
+  bgcell_to_polys = expand_cell_data(get_polytopes(bgmodel),bg_ctypes)
+  bgcell_to_rcoords = lazy_map(get_vertex_coordinates,bgcell_to_polys)
+  bgcell_to_fields = CellData.get_data(change_domain(φh,Triangulation(bgmodel),ReferenceDomain()))
+  bgcell_to_values = lazy_map(evaluate,bgcell_to_fields,bgcell_to_rcoords)
   # When φh has complex-valued DOFs, we define the geometry using the real part.
-  cell_to_rvalues = lazy_map(real,cell_to_values)
-  mface_to_tface = get_glue(Ω,Val(num_cell_dims(bgmodel))).mface_to_tface
-  return extend(cell_to_rvalues,mface_to_tface)
+  bgcell_to_rvalues = lazy_map(real,bgcell_to_values)
+  return bgcell_to_rvalues
 end
 
 # TriangulationView
