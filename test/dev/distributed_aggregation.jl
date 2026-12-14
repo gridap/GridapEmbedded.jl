@@ -9,6 +9,7 @@ const PArrays = PartitionedArrays
 
 using GridapEmbedded: aggregate
 using GridapEmbedded.Distributed: _local_aggregates
+using GridapEmbedded.Distributed: DistributedAggregationStrategy, RemoteRoots
 
 import GridapEmbedded.LevelSetCutters: disk, sphere, popcorn, Leaf
 
@@ -188,7 +189,7 @@ function run_old_distributed_aggregation(ranks,
 
   bgmodel, geo = problem(ranks, parts, ncells_x_dir, 1)
   cutgeo = cut(bgmodel, geo)
-  strategy = AggregateCutCellsByThreshold(1.0)
+  strategy = DistributedAggregationStrategy(AggregateCutCellsByThreshold(1.0),RemoteRoots())
   bgmodel,_,lcell_to_root = aggregate(strategy,cutgeo)
   bgmodel,lcell_to_root
 end

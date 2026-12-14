@@ -11,6 +11,7 @@ using Gridap.Geometry, Gridap.CellData
 using GridapEmbedded.AgFEM, GridapEmbedded.Distributed
 using GridapEmbedded: aggregate
 using GridapEmbedded.Distributed: _local_aggregates, DistributedEmbeddedDiscretization
+using GridapEmbedded.Distributed: DistributedAggregationStrategy, RemoteRoots
 
 using GridapDistributed: DistributedDiscreteModel
 
@@ -145,7 +146,7 @@ cutgeo = cut(bgmodel, geo)
 # Old aggregation
 
 old_aggbgmodel, old_aggcutgeo, old_lcell_to_root = aggregate(
-  AggregateCutCellsByThreshold(1.0),cutgeo
+  DistributedAggregationStrategy(AggregateCutCellsByThreshold(1.0),RemoteRoots()),cutgeo
 )
 
 #####

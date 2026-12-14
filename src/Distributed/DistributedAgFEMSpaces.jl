@@ -186,7 +186,11 @@ function generate_aggregated_space_constraints(
     ) do space,ptrs,sDOF_to_dof,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,shfns_g,dofs_g,sDOF_ids,ltrian
 
       cell_phys_shfns_g = get_array(change_domain(shfns_g,PhysicalDomain()))
-      cell_phys_root_shfns_g = lazy_map(Reindex(cell_phys_shfns_g),cell_to_root)
+      # Cells without a local root (ghost cells, whose rows are not computed here) are 
+      # mapped to themselves, so that the array below is well defined on all cells.
+      # TODO: Can we do this more elegantly?
+      cell_to_root_or_self = map((cell,root) -> iszero(root) ? oftype(root,cell) : root, eachindex(cell_to_root), cell_to_root)
+      cell_phys_root_shfns_g = lazy_map(Reindex(cell_phys_shfns_g),cell_to_root_or_self)
       root_shfns_g = GenericCellField(cell_phys_root_shfns_g,ltrian,PhysicalDomain())
 
       dofs_f = get_fe_dof_basis(space)
@@ -306,7 +310,11 @@ function generate_merged_space_constraints(
     ) do space,ptrs,sDOF_to_DOF,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,shfns_g,dofs_g,sDOF_ids,ltrian
 
       cell_phys_shfns_g = get_array(change_domain(shfns_g,PhysicalDomain()))
-      cell_phys_root_shfns_g = lazy_map(Reindex(cell_phys_shfns_g),cell_to_root)
+      # Cells without a local root (ghost cells, whose rows are not computed here) are 
+      # mapped to themselves, so that the array below is well defined on all cells.
+      # TODO: Can we do this more elegantly?
+      cell_to_root_or_self = map((cell,root) -> iszero(root) ? oftype(root,cell) : root, eachindex(cell_to_root), cell_to_root)
+      cell_phys_root_shfns_g = lazy_map(Reindex(cell_phys_shfns_g),cell_to_root_or_self)
       root_shfns_g = GenericCellField(cell_phys_root_shfns_g,ltrian,PhysicalDomain())
 
       dofs_f = get_fe_dof_basis(space)

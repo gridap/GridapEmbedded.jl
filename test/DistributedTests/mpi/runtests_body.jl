@@ -21,17 +21,24 @@ function all_tests(distribute,parts)
   t = PArrays.PTimer(ranks,verbose=true)
   PArrays.tic!(t)
 
+  remote_roots = PoissonTests.RemoteRoots()
   PoissonTests.main(distribute,parts)
-  PoissonTests.main(distribute,(prod(parts),1),cells=(12,12),geometry=:remotes)
+  PoissonTests.main(distribute,parts,cells=(16,16),ghost=2)
+  PoissonTests.main(distribute,(prod(parts),1),cells=(24,24),geometry=:remotes)
+  PoissonTests.main(distribute,parts,roots=remote_roots)
+  PoissonTests.main(distribute,(prod(parts),1),cells=(12,12),geometry=:remotes,roots=remote_roots)
   PArrays.toc!(t,"Poisson")
 
   PArrays.tic!(t)
   DistributedDiscreteGeometryPoissonTest.main(distribute,parts)
-  DistributedDiscreteGeometryPoissonTest.main(distribute,(prod(parts),1),cells=(12,12),geometry=:remotes)
+  DistributedDiscreteGeometryPoissonTest.main(distribute,(prod(parts),1),cells=(24,24),geometry=:remotes)
+  DistributedDiscreteGeometryPoissonTest.main(distribute,parts,roots=remote_roots)
+  DistributedDiscreteGeometryPoissonTest.main(distribute,(prod(parts),1),cells=(12,12),geometry=:remotes,roots=remote_roots)
   PArrays.toc!(t,"DistributedDiscreteGeometryPoisson")
 
   PArrays.tic!(t)
   DistributedLSDiscreteGeometryPoissonTest.main(distribute,parts,cells=(21,21))
+  DistributedLSDiscreteGeometryPoissonTest.main(distribute,parts,cells=(21,21),roots=remote_roots)
   PArrays.toc!(t,"DistributedLSDiscreteGeometryPoissonTest")
 
   ## Disabled due to Issue #87

@@ -7,13 +7,16 @@ using PartitionedArrays
 using Test
 
 using GridapEmbedded.CSG
+using GridapEmbedded.Distributed: DistributedAggregationStrategy, LocalRoots, RemoteRoots
 using GridapEmbedded.LevelSetCutters
 
 function main(distribute,parts;
   threshold=1,
   n=8,
   cells=(n,n),
-  geometry=:circle)
+  geometry=:circle,
+  roots=LocalRoots(),
+  ghost=1)
 
   ranks = distribute(LinearIndices((prod(parts),)))
 
@@ -26,7 +29,7 @@ function main(distribute,parts;
     :remotes => remotes_geometry,
   )
 
-  bgmodel,_geo = geometries[geometry](ranks,parts,cells)
+  bgmodel,_geo = geometries[geometry](ranks,parts,cells,ghost)
   geo = discretize(_geo,bgmodel)
 
   D = 2
@@ -37,7 +40,7 @@ function main(distribute,parts;
   cutgeo = cut(bgmodel,geo)
   cutgeo_facets = cut_facets(bgmodel,geo)
 
-  strategy = AggregateCutCellsByThreshold(threshold)
+  strategy = DistributedAggregationStrategy(AggregateCutCellsByThreshold(threshold),roots)
   bgmodel,cutgeo,aggregates = aggregate(strategy,cutgeo)
 
   Ω_bg = Triangulation(bgmodel)
@@ -56,7 +59,7 @@ function main(distribute,parts;
 
   Vstd = FESpace(Ω_act,reffe)
 
-  V = AgFEMSpace(bgmodel,Vstd,aggregates)
+  V = AgFEMSpace(Vstd,aggregates)
   U = TrialFESpace(V)
 
 
@@ -113,18 +116,18 @@ function main(distribute,parts;
 
 end
 
-function circle_geometry(ranks,parts,cells)
+function circle_geometry(ranks,parts,cells,ghost=1)
   L = 1
   p0 = Point(0.0,0.0)
   pmin = p0-L/2
   pmax = p0+L/2
   R = 0.35
   geo = disk(R,x0=p0)
-  bgmodel = CartesianDiscreteModel(ranks,parts,pmin,pmax,cells)
+  bgmodel = CartesianDiscreteModel(ranks,parts,pmin,pmax,cells;ghost=map(i->ghost,cells))
   bgmodel,geo
 end
 
-function remotes_geometry(ranks,parts,cells)
+function remotes_geometry(ranks,parts,cells,ghost=1)
   x0 = Point(0.05,0.05)
   d1 = VectorValue(0.9,0.0)
   d2 = VectorValue(0.0,0.1)
@@ -137,7 +140,7 @@ function remotes_geometry(ranks,parts,cells)
   geo = union(geo1,geo2)
 
   domain = (0, 1, 0, 1)
-  bgmodel = CartesianDiscreteModel(ranks,parts,domain,cells)
+  bgmodel = CartesianDiscreteModel(ranks,parts,domain,cells;ghost=map(i->ghost,cells))
   bgmodel,geo
 end
 

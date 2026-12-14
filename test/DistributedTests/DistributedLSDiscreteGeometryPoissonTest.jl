@@ -7,17 +7,20 @@ using PartitionedArrays
 using Test
 
 using GridapEmbedded.CSG
+using GridapEmbedded.Distributed: DistributedAggregationStrategy, LocalRoots, RemoteRoots
 using GridapEmbedded.LevelSetCutters
 
 function main(distribute,parts;
   threshold=1,
   n=21,
-  cells=(n,n))
+  cells=(n,n),
+  roots=LocalRoots(),
+  ghost=1)
 
   order = 2
   ranks = distribute(LinearIndices((prod(parts),)))
   domain = (0,1,0,1)
-  bgmodel = CartesianDiscreteModel(ranks,parts,domain,cells)
+  bgmodel = CartesianDiscreteModel(ranks,parts,domain,cells;ghost=map(i->ghost,cells))
 
   u(x) = (x[1]-0.5)^2 + (x[2]-0.5)^2
   f(x) = -Δ(u)(x)
@@ -37,7 +40,7 @@ function main(distribute,parts;
   cutgeo = cut(bgmodel,geo)
   cutgeo_facets = cut_facets(bgmodel,geo)
 
-  strategy = AggregateCutCellsByThreshold(threshold)
+  strategy = DistributedAggregationStrategy(AggregateCutCellsByThreshold(threshold),roots)
   bgmodel,cutgeo,aggregates = aggregate(strategy,cutgeo)
 
   Ω_act = Triangulation(cutgeo,ACTIVE)
@@ -52,7 +55,7 @@ function main(distribute,parts;
   dΓ = Measure(Γ,degree)
 
   Vstd = FESpace(Ω_act,reffe)
-  V = AgFEMSpace(bgmodel,Vstd,aggregates)
+  V = AgFEMSpace(Vstd,aggregates)
   U = TrialFESpace(V)
 
   γd = 10.0
