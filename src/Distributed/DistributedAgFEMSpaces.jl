@@ -104,7 +104,8 @@ function AgFEMSpace(
   trian = get_triangulation(f)
   spaces = local_views(f)
 
-  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = generate_aggregated_space_constraints(
+  # AgFEM constraints are linear: the returned offsets (8th value) are always zero
+  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, _ = generate_aggregated_space_constraints(
     trian, spaces, bgcell_to_bgroot, shfns_g, dofs_g, bgcell_to_gcell
   )
 
@@ -162,24 +163,21 @@ function generate_aggregated_space_constraints(
   end |> tuple_of_arrays
 
   # ghost dofs cannot see if one interior cell is around
-  gids = GridapDistributed.generate_gids(trian,spaces)
+  gids = GridapDistributed.generate_gids(cell_gids,spaces)
   consistent!(PVector(dof_is_agg, partition(gids))) |> wait
 
   function aggfem_callback(sDOF_to_dof, sDOF_gids)
-    # Create aggdof to nldofs mapping (i.e count how many masters every slave dof has)
-    ptrs, sDOF_to_nldofs = map(
+    # Count how many masters every owned slave dof has. Ghost rows are left empty:
+    # generate_distributed_constraints only reads the owned rows.
+    ptrs = map(
       sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,partition(sDOF_gids)
     ) do sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,sDOF_ids
-      ptrs = get_aggdof_ptrs(
+      get_aggdof_ptrs(
         sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
       )
-      sDOF_to_nldofs = view(ptrs,2:length(ptrs))
-      return ptrs, sDOF_to_nldofs
-    end |> tuple_of_arrays
-    consistent!(PVector(sDOF_to_nldofs, partition(sDOF_gids))) |> wait
+    end
 
     # Fill the info for the owned sDOFs
-    # I.e the returned tables only have entries filled for the owned sDOFs
     sDOF_to_DOFs, sDOF_to_coeffs = map(
       spaces,ptrs,sDOF_to_dof,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,
       local_views(shfns_g),local_views(dofs_g),partition(sDOF_gids),ltrians
@@ -202,15 +200,10 @@ function generate_aggregated_space_constraints(
       aggdof_to_dofs!(
         sDOF_to_DOFs_data,ptrs,sDOF_to_dof,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
       )
-      # Reindex the dofs with the "pas the end" indexing, as required by the callback of generate_distributed_constraints
+      # Masters in DOF numbering (Dirichlet dofs "past the end" of the free ones),
+      # as required by the callback of generate_distributed_constraints
       nf = num_free_dofs(space)
-      nd = num_dirichlet_dofs(space)
-      dof_to_DOF_reindex = PosNegReindex(Int32(1):Int32(nf),Int32(nf+1):Int32(nf+nd))
-      T = eltype(sDOF_to_DOFs_data)
-      sDOF_to_DOFs_data = map(sDOF_to_DOFs_data) do dof
-        # Remote dofs are not reindexed. Before communication they have a 0 placeholder value.
-        iszero(dof) ? zero(T) : T(evaluate(dof_to_DOF_reindex,dof))
-      end
+      sDOF_to_DOFs_data .= _dof_to_DOF.(sDOF_to_DOFs_data,nf)
       aggdof_to_coeffs!(
         sDOF_to_coeffs_data,ptrs,sDOF_to_dof,fdof_to_cell,fdof_to_ldof,cell_to_coeffs,cell_to_proj,own_to_local(sDOF_ids)
       )
@@ -282,7 +275,7 @@ function generate_merged_space_constraints(
     return cell_to_root, cell_to_dofs, dof_is_amr, dof_is_agg, fdof_to_cell, fdof_to_ldof, ltrian
   end |> tuple_of_arrays
 
-  gids = GridapDistributed.generate_gids(trian,spaces)
+  gids = GridapDistributed.generate_gids(cell_gids,spaces)
   # amr constraints on ghost dofs are not necessarily consistent
   consistent!(PVector(dof_is_amr, partition(gids))) |> wait
   # ghost dofs cannot see if one interior cell is around
@@ -290,20 +283,17 @@ function generate_merged_space_constraints(
 
   function aggfem_callback(sDOF_to_DOF, sDOF_gids)
 
-    # Create aggdof to nldofs mapping (i.e count how many masters every slave dof has)
-    ptrs, sDOF_to_nldofs = map(
+    # Count how many masters every owned slave dof has. Ghost rows are left empty:
+    # generate_distributed_constraints only reads the owned rows.
+    ptrs = map(
       sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,partition(sDOF_gids)
     ) do sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,sDOF_ids
-      ptrs = get_aggdof_ptrs(
+      get_aggdof_ptrs(
         sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
       )
-      sDOF_to_nldofs = view(ptrs,2:length(ptrs))
-      return ptrs, sDOF_to_nldofs
-    end |> tuple_of_arrays
-    consistent!(PVector(sDOF_to_nldofs, partition(sDOF_gids))) |> wait
+    end
 
     # Fill the info for the owned sDOFs
-    # I.e the returned tables only have entries filled for the owned sDOFs
     sDOF_to_DOFs, sDOF_to_coeffs = map(
       spaces,ptrs,sDOF_to_DOF,fdof_to_cell,fdof_to_ldof,cell_to_root,cell_to_dofs,
       local_views(shfns_g),local_views(dofs_g),partition(sDOF_gids),ltrians
@@ -326,15 +316,10 @@ function generate_merged_space_constraints(
       aggdof_to_dofs!(
         sDOF_to_DOFs_data,ptrs,sDOF_to_DOF,fdof_to_cell,cell_to_root,cell_to_dofs,own_to_local(sDOF_ids)
       )
-      # Reindex the dofs with the "pas the end" indexing, as required by the callback of generate_distributed_constraints
+      # Masters in DOF numbering (Dirichlet dofs "past the end" of the free ones),
+      # as required by the callback of generate_distributed_constraints
       nf = num_free_dofs(space)
-      nd = num_dirichlet_dofs(space)
-      dof_to_DOF_reindex = PosNegReindex(Int32(1):Int32(nf),Int32(nf+1):Int32(nf+nd))
-      T = eltype(sDOF_to_DOFs_data)
-      sDOF_to_DOFs_data = map(sDOF_to_DOFs_data) do dof
-        # Remote dofs are not reindexed. Before communication they have a 0 placeholder value.
-        iszero(dof) ? zero(T) : T(evaluate(dof_to_DOF_reindex,dof))
-      end
+      sDOF_to_DOFs_data .= _dof_to_DOF.(sDOF_to_DOFs_data,nf)
       aggdof_to_coeffs!(
         sDOF_to_coeffs_data,ptrs,sDOF_to_DOF,fdof_to_cell,fdof_to_ldof,cell_to_coeffs,cell_to_proj,own_to_local(sDOF_ids)
       )

@@ -154,7 +154,7 @@ function generate_agfem_constraints(trian, spaces, bgcell_to_bgroot)
     glue = get_glue(trian,Val(num_cell_dims(trian)))
     glue.mface_to_tface
   end
-  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = 
+  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, _ =
   GridapEmbedded.Distributed.generate_aggregated_space_constraints(
     trian, spaces, bgcell_to_bgroot, shfns, dofs, bgcell_to_gcell
   )

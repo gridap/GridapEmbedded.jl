@@ -353,10 +353,6 @@ function generate_amr_constraints(_dtrian, spaces, reffe)
   sDOF_to_dof, sDOF_to_dofs, sDOF_to_coeffs = GridapP4est.generate_constraints(
     model.pXest_refinement_rule_type, reffe, models, non_conforming_glue, spaces
   )
-  # [TODO] amr dofs are Int64, agg dofs are Int32, we must unify this
-  sDOF_to_dofs = map(sDOF_to_dofs) do sDOF_to_dofs
-    Table(Int32.(sDOF_to_dofs.data), sDOF_to_dofs.ptrs)
-  end
   return sDOF_to_dof, sDOF_to_dofs, sDOF_to_coeffs
 end
 
@@ -399,7 +395,7 @@ function generate_agfem_constraints(trian, spaces, bgcell_to_groot)
   # not affect below, because the bgcell_to_bgroot is only queried
   # on owned cells
   bgcell_to_bgroot = _local_aggregates(bgcell_to_groot,cell_gids)
-  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs = 
+  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_DOFs, sDOF_to_coeffs, _ =
   GridapEmbedded.Distributed.generate_aggregated_space_constraints(
     trian, spaces, bgcell_to_bgroot, shfns, dofs, bgcell_to_gcell
   )
@@ -430,7 +426,7 @@ function generate_merged_constraints(trian,
   # not affect below, because the bgcell_to_bgroot is only queried
   # on owned cells
   bgcell_to_bgroot = _local_aggregates(bgcell_to_groot,cell_gids)
-  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs = 
+  sDOF_gids, mfdof_gids, mddof_gids, mDOF_to_dof, sDOF_to_dof, sDOF_to_mdofs, sDOF_to_coeffs, _ =
     GridapEmbedded.Distributed.generate_merged_space_constraints(
       trian, 
       spaces, 
