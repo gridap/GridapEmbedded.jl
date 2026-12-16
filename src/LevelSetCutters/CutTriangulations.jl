@@ -45,7 +45,7 @@ end
 
 function _compute_in_out_or_cut(grid::Grid,point_to_value::SubdomainValues)
   cell_to_inoutcut = _compute_in_out_or_cut(grid,point_to_value.values)
-  cell_to_inoutcut[.!_domain_mask(point_to_value.domain,grid)] .= OUT
+  cell_to_inoutcut[.!_domain_mask(grid,point_to_value)] .= OUT
   cell_to_inoutcut
 end
 
@@ -54,13 +54,21 @@ end
 _silence_outside_domain!(subpoint_to_value,subcells,grid,point_to_value::AbstractVector) = subpoint_to_value
 
 function _silence_outside_domain!(subpoint_to_value,subcells,grid,point_to_value::SubdomainValues)
-  mask = _domain_mask(point_to_value.domain,grid)
+  mask = _domain_mask(grid,point_to_value)
   for (cell,points) in zip(subcells.cell_to_bgcell,subcells.cell_to_points)
     if !mask[cell]
       subpoint_to_value[points] .= one(eltype(subpoint_to_value))
     end
   end
   subpoint_to_value
+end
+
+# The cells of `grid` are the d-faces of the background model of the domain
+function _domain_mask(grid::Grid,point_to_value::SubdomainValues)
+  model = get_background_model(point_to_value.domain)
+  mask = get_domain_mask(model,point_to_value,num_cell_dims(grid))
+  @check length(mask) == num_cells(grid)
+  mask
 end
 
 # IN/OUT/CUT of every cell from the values of the level set at its nodes (no lookup table

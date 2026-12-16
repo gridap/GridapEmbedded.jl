@@ -102,6 +102,21 @@ Base.size(a::SubdomainValues) = size(a.values)
 Base.getindex(a::SubdomainValues,i::Integer) = a.values[i]
 Base.IndexStyle(::Type{<:SubdomainValues}) = IndexLinear()
 
+# The closure of the domain: the d-faces of its cells
+function get_domain_mask(model::DiscreteModel,f::SubdomainValues,d::Integer)
+  Ω = f.domain
+  @check get_background_model(Ω) === model "The level set is defined on another model"
+  D = num_cell_dims(model)
+  mask = fill(false,num_faces(model,d))
+  cell_to_faces = get_faces(get_grid_topology(model),D,d)
+  for (faces,in_Ω) in zip(cell_to_faces,bgcell_mask(Ω))
+    if in_Ω
+      mask[faces] .= true
+    end
+  end
+  mask
+end
+
 _map_values(f,a::AbstractVector) = map(f,a)
 _map_values(f,a::SubdomainValues) = SubdomainValues(map(f,a.values),a.domain)
 
@@ -141,20 +156,4 @@ function DiscreteGeometry(φh::CellField,model::DiscreteModel;name::String="")
   covers_model = num_cells(Ω) == num_cells(model)
   values = covers_model ? point_to_value : SubdomainValues(point_to_value,Ω)
   DiscreteGeometry(values,point_to_coords;name)
-end
-
-# Mask on the cells of `grid`, which are the d-faces of the background model (d = num_cell_dims(grid)),
-# true for the d-faces in the closure of `Ω`.
-function _domain_mask(Ω::Triangulation,grid::Grid)
-  model = get_background_model(Ω)
-  D, d = num_cell_dims(model), num_cell_dims(grid)
-  @check num_cells(grid) == num_faces(model,d)
-  mask = fill(false,num_cells(grid))
-  cell_to_faces = get_faces(get_grid_topology(model),D,d)
-  for (faces,in_Ω) in zip(cell_to_faces,bgcell_mask(Ω))
-    if in_Ω
-      mask[faces] .= true
-    end
-  end
-  mask
 end

@@ -54,6 +54,14 @@ function main(distribute,parts)
   @test num_owned_cells(GhostSkeleton(Ωφ,cutgeo)) == num_owned_cells(GhostSkeleton(cutgeo,"φ"))
   @test num_owned_cells(GhostSkeleton(Ωφ,cutgeo)) < num_owned_cells(GhostSkeleton(cutgeo))
 
+  # Ω(φ) | Ω_r on ∂D_φ, ⁺ in Ω(φ)
+  geoDc = !(geoD,name="Ωr")
+  cutf = cut_facets(model,union(geoφ,geoDc))
+  Γφr = Interface(cutf,PHYSICAL_IN,"φ","Ωr")
+  @test area(Γφr) ≈ 1.6 - 2*0.27
+  @test area(Interface(cutf,PHYSICAL_IN,geoφ,geoDc)) ≈ 1.6 - 2*0.27
+  @test reduce(&,map((Γ,m) -> issubset(bgcells(Γ.⁺),cells_in_box(m)),local_views(Γφr),local_views(model)),init=true)
+
   # Shape derivatives w.r.t. φh ∈ V(D_φ), for a level set crossing ∂D_φ.
   # NOTE: every part owns some cells inside it. Otherwise, the local triangulations do not
   # all have the same type, and the distributed AD silently returns zero.

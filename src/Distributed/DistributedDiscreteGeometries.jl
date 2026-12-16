@@ -85,6 +85,18 @@ for TT in (:Triangulation,:SkeletonTriangulation,:BoundaryTriangulation,:Embedde
   end
 end
 
+function InterfaceTriangulation(
+  portion,cutgeo::DistributedEmbeddedDiscretization,in_or_out,
+  geo_plus::DistributedDiscreteGeometry,geo_minus::DistributedDiscreteGeometry
+)
+  model = get_background_model(cutgeo)
+  gids  = get_cell_gids(model)
+  trians = map(local_views(cutgeo),local_views(geo_plus),local_views(geo_minus),partition(gids)) do cutgeo, geo_plus, geo_minus, gids
+    InterfaceTriangulation(portion,gids,cutgeo,in_or_out,geo_plus,geo_minus)
+  end
+  DistributedTriangulation(trians,model)
+end
+
 function Triangulation(
   Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,in_or_out::ActiveInOrOut,geom::DistributedDiscreteGeometry
 )

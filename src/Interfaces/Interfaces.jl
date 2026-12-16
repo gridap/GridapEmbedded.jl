@@ -1,6 +1,7 @@
 module Interfaces
 
 using FillArrays
+using AbstractTrees: Leaves
 
 using Gridap
 using Gridap.Helpers
@@ -15,6 +16,7 @@ import GridapEmbedded.CSG: get_geometry
 import Gridap.Geometry: UnstructuredGrid
 import Gridap.Geometry: BoundaryTriangulation
 import Gridap.Geometry: SkeletonTriangulation
+import Gridap.Geometry: InterfaceTriangulation
 import Gridap.Geometry: Triangulation
 import Gridap.Geometry: DiscreteModel
 import Gridap.Geometry: get_node_coordinates

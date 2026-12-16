@@ -331,6 +331,12 @@ function bgfacet_mask(Ωt::Triangulation)
   return map(cells -> all(Reindex(cell_mask),cells),facet_to_cells)
 end
 
+# Mask on the d-faces of `model`, true for the d-faces where the level set `f` is defined.
+# Level sets defined on a subdomain extend this method (see LevelSetCutters/DiscreteGeometries.jl).
+function get_domain_mask(model::DiscreteModel,f,d::Integer)
+  Fill(true,num_faces(model,d))
+end
+
 function Triangulation(mask::AbstractVector{Bool},cut::EmbeddedDiscretization)
   Triangulation(mask,cut,PHYSICAL_IN,cut.geo)
 end

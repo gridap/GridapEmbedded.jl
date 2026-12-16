@@ -66,7 +66,7 @@ function Triangulation(
   Triangulation(WithGhost(),cutgeo,in_or_out,args...)
 end
 
-for TT in (:Triangulation,:SkeletonTriangulation,:BoundaryTriangulation,:EmbeddedBoundary,:GhostSkeleton)
+for TT in (:Triangulation,:SkeletonTriangulation,:BoundaryTriangulation,:InterfaceTriangulation,:EmbeddedBoundary,:GhostSkeleton)
   @eval begin
     function $TT(cutgeo::DistributedEmbeddedDiscretization,args...)
       $TT(NoGhost(),cutgeo,args...)

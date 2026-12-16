@@ -18,6 +18,7 @@ using GridapEmbedded.Interfaces: compute_inoutcut
 using GridapEmbedded.Interfaces: SubCellTriangulation, SubFacetTriangulation
 using GridapEmbedded.Interfaces: SubFaceTriangulation
 using GridapEmbedded.Interfaces: bgcell_mask
+import GridapEmbedded.Interfaces: get_domain_mask
 
 using LinearAlgebra
 using MiniQhull

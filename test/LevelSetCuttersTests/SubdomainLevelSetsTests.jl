@@ -56,6 +56,19 @@ for cutter in (LevelSetCutter(),RecursivePlaneCutter())
   cutf = cut_facets(cutter,model,geo)
   @test area(BoundaryTriangulation(Interface(Ωr,Ωφ).⁺,cutf,PHYSICAL_OUT,"φ")) ≈ 2*0.27
   @test area(SkeletonTriangulation(Interface(Ωr,Ωφ),cutf,PHYSICAL_OUT,"φ")) ≈ 2*0.27
+
+  # Ω(φ) | Ω_r on ∂D_φ: each side of the facets sees its own level sets, ⁺ in the first geometry
+  geoDc = !(geoD,name="Ωr")
+  cutf_r = cut_facets(cutter,model,union(geoφ,geoDc))
+  for facets in (Interface(Ωφ,Ωr),Interface(Ωr,Ωφ),Skeleton(model))
+    Γφr = Interface(facets,cutf_r,PHYSICAL_IN,"φ","Ωr")
+    @test area(Γφr) ≈ 1.6 - 2*0.27
+    @test issubset(bgcells(Γφr.⁺),bgcells(Ωφ)) && issubset(bgcells(Γφr.⁻),bgcells(Ωr))
+  end
+  Γrφ = Interface(cutf_r,PHYSICAL_IN,geoDc,geoφ)
+  @test area(Γrφ) ≈ 1.6 - 2*0.27
+  @test issubset(bgcells(Γrφ.⁺),bgcells(Ωr)) && issubset(bgcells(Γrφ.⁻),bgcells(Ωφ))
+  @test area(Interface(Interface(Ωφ,Ωr),cutf_r,PHYSICAL_OUT,"φ","Ωr")) ≈ 2*0.27
   @test area(Triangulation(cutgeo,PHYSICAL_OUT)) ≈ 0.27^2/2
   @test issubset(bgcells(Triangulation(cutgeo,ACTIVE,"φ")),bgcells(Ωφ))
   @test compute_bgcell_to_inoutcut(cutter,model,geo) == compute_bgcell_to_inoutcut(cutgeo,geo)
