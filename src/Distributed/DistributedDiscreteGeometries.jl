@@ -36,6 +36,20 @@ function discretize(a::AnalyticalGeometry,Ω::DistributedTriangulation)
   DistributedDiscreteGeometry(geometries)
 end
 
+for op in (:union,:intersect,:setdiff)
+  @eval begin
+    function Base.$op(a::DistributedDiscreteGeometry,b::DistributedDiscreteGeometry;name::String="",meta=nothing)
+      geometries = map((a,b) -> $op(a,b;name,meta),local_views(a),local_views(b))
+      DistributedDiscreteGeometry(geometries)
+    end
+  end
+end
+
+function Base.:!(a::DistributedDiscreteGeometry;name::String="",meta=nothing)
+  geometries = map(a -> !(a;name,meta),local_views(a))
+  DistributedDiscreteGeometry(geometries)
+end
+
 function cut(
   cutter::Cutter,bgmodel::DistributedDiscreteModel,geom::DistributedDiscreteGeometry
 )
@@ -67,6 +81,20 @@ for TT in (:Triangulation,:SkeletonTriangulation,:BoundaryTriangulation,:Embedde
         $TT(portion,gids,cutgeo,cutinorout,geom)
       end
       DistributedTriangulation(trians,model)
+    end
+  end
+end
+
+function Triangulation(
+  Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,in_or_out::ActiveInOrOut,geom::DistributedDiscreteGeometry
+)
+  Triangulation(WithGhost(),Ωt,cutgeo,in_or_out,geom)
+end
+
+for TT in (:Triangulation,:EmbeddedBoundary,:GhostSkeleton)
+  @eval begin
+    function $TT(Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,cutinorout,geom::DistributedDiscreteGeometry)
+      $TT(NoGhost(),Ωt,cutgeo,cutinorout,geom)
     end
 
     function $TT(portion,Ωt::DistributedTriangulation,cutgeo::DistributedEmbeddedDiscretization,cutinorout,geom::DistributedDiscreteGeometry)

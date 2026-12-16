@@ -53,6 +53,9 @@ for cutter in (LevelSetCutter(),RecursivePlaneCutter())
   @test area(Ωact) ≈ area(Ωr) + area(Triangulation(cutgeo,ACTIVE,"φ"))
   @test area(Γ) ≈ 0.27*sqrt(2)
   @test area(Γr) ≈ 2*0.27                       # ∂D_φ ∩ {φ > 0}
+  cutf = cut_facets(cutter,model,geo)
+  @test area(BoundaryTriangulation(Interface(Ωr,Ωφ).⁺,cutf,PHYSICAL_OUT,"φ")) ≈ 2*0.27
+  @test area(SkeletonTriangulation(Interface(Ωr,Ωφ),cutf,PHYSICAL_OUT,"φ")) ≈ 2*0.27
   @test area(Triangulation(cutgeo,PHYSICAL_OUT)) ≈ 0.27^2/2
   @test issubset(bgcells(Triangulation(cutgeo,ACTIVE,"φ")),bgcells(Ωφ))
   @test compute_bgcell_to_inoutcut(cutter,model,geo) == compute_bgcell_to_inoutcut(cutgeo,geo)

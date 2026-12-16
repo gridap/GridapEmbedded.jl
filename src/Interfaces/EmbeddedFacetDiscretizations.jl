@@ -89,6 +89,16 @@ function SkeletonTriangulation(
   facets::SkeletonTriangulation,
   cut::EmbeddedFacetDiscretization,
   in_or_out,
+  name::String)
+
+  geo = get_geometry(cut.geo,name)
+  SkeletonTriangulation(facets,cut,in_or_out,geo)
+end
+
+function SkeletonTriangulation(
+  facets::SkeletonTriangulation,
+  cut::EmbeddedFacetDiscretization,
+  in_or_out,
   geo::CSG.Geometry)
 
   facets1 = facets.⁺
@@ -149,6 +159,16 @@ function BoundaryTriangulation(
   tags=nothing)
 
   facets = BoundaryTriangulation(cut.bgmodel;tags=tags)
+  BoundaryTriangulation(facets,cut,in_or_out,geo)
+end
+
+function BoundaryTriangulation(
+  facets::BoundaryTriangulation,
+  cut::EmbeddedFacetDiscretization,
+  in_or_out,
+  name::String)
+
+  geo = get_geometry(cut.geo,name)
   BoundaryTriangulation(facets,cut,in_or_out,geo)
 end
 

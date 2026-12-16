@@ -54,8 +54,10 @@ function main(distribute,parts)
   @test num_owned_cells(GhostSkeleton(Ωφ,cutgeo)) == num_owned_cells(GhostSkeleton(cutgeo,"φ"))
   @test num_owned_cells(GhostSkeleton(Ωφ,cutgeo)) < num_owned_cells(GhostSkeleton(cutgeo))
 
-  # Shape derivatives w.r.t. φh ∈ V(D_φ), for a level set crossing ∂D_φ
-  ψh = interpolate(x -> sqrt((x[1]-0.62)^2 + (x[2]-0.48)^2) - 0.17,Vφ)
+  # Shape derivatives w.r.t. φh ∈ V(D_φ), for a level set crossing ∂D_φ.
+  # NOTE: every part owns some cells inside it. Otherwise, the local triangulations do not
+  # all have the same type, and the distributed AD silently returns zero.
+  ψh = interpolate(x -> sqrt((x[1]-0.55)^2 + (x[2]-0.5)^2) - 0.19,Vφ)
   function J(ψ)
     cj = cut(model,DiscreteGeometry(FEFunction(Vφ,ψ),model))
     area(Triangulation(cj,PHYSICAL)) + area(EmbeddedBoundary(cj))
