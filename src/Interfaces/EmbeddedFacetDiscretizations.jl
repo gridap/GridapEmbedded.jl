@@ -89,6 +89,16 @@ function SkeletonTriangulation(
   facets::SkeletonTriangulation,
   cut::EmbeddedFacetDiscretization,
   in_or_out,
+  name::String)
+
+  geo = get_geometry(cut.geo,name)
+  SkeletonTriangulation(facets,cut,in_or_out,geo)
+end
+
+function SkeletonTriangulation(
+  facets::SkeletonTriangulation,
+  cut::EmbeddedFacetDiscretization,
+  in_or_out,
   geo::CSG.Geometry)
 
   facets1 = facets.⁺
@@ -155,107 +165,193 @@ end
 function BoundaryTriangulation(
   facets::BoundaryTriangulation,
   cut::EmbeddedFacetDiscretization,
-  in_or_out::Tuple,
-  geo::CSG.Geometry)
+  in_or_out,
+  name::String)
 
-  a = BoundaryTriangulation(facets,cut,in_or_out[1],geo)
-  b = BoundaryTriangulation(facets,cut,in_or_out[2],geo)
-  iszero(num_cells(a)) ? b : lazy_append(a,b)
+  geo = get_geometry(cut.geo,name)
+  BoundaryTriangulation(facets,cut,in_or_out,geo)
 end
 
 function BoundaryTriangulation(
   facets::BoundaryTriangulation,
+  cut::EmbeddedFacetDiscretization,
+  in_or_out,
+  geo::CSG.Geometry)
+
+  n_bgfacets = num_facets(cut.bgmodel)
+  bgfacet_to_mask = fill(false,n_bgfacets)
+  bgfacet_to_mask[facets.glue.face_to_bgface] .= true
+  bgfacet_to_lcell = fill(Int8(1),n_bgfacets)
+  bgfacet_to_lcell[facets.glue.face_to_bgface] .= facets.glue.face_to_lcell
+
+  bgfacet_to_inoutcut = compute_bgfacet_to_inoutcut(cut,geo)
+  subfacet_to_inout = compute_subfacet_to_inout(cut,geo)
+  BoundaryTriangulation(cut,in_or_out,bgfacet_to_mask,bgfacet_to_lcell,bgfacet_to_inoutcut,subfacet_to_inout)
+end
+
+"""
+    InterfaceTriangulation([facets::SkeletonTriangulation,]cut::EmbeddedFacetDiscretization,in_or_out,geo_plus,geo_minus)
+"""
+function InterfaceTriangulation(
+  cut::EmbeddedFacetDiscretization, in_or_out, geo_plus, geo_minus
+)
+  facets = SkeletonTriangulation(cut.bgmodel)
+  InterfaceTriangulation(facets,cut,in_or_out,geo_plus,geo_minus)
+end
+
+function InterfaceTriangulation(
+  facets::SkeletonTriangulation, cut::EmbeddedFacetDiscretization, 
+  in_or_out, name_plus::String, name_minus::String
+)
+  geo_plus = get_geometry(cut.geo,name_plus)
+  geo_minus = get_geometry(cut.geo,name_minus)
+  InterfaceTriangulation(facets,cut,in_or_out,geo_plus,geo_minus)
+end
+
+function InterfaceTriangulation(
+  facets::SkeletonTriangulation,
+  cut::EmbeddedFacetDiscretization,
+  in_or_out,
+  geo_plus::CSG.Geometry,
+  geo_minus::CSG.Geometry)
+
+  bgfacet_to_mask = fill(false,num_facets(cut.bgmodel))
+  bgfacet_to_mask[facets.⁺.glue.face_to_bgface] .= true
+  subfacet_to_bgfacet = cut.subfacets.cell_to_bgcell
+
+  # geo_plus seen from lcell a and geo_minus seen from lcell b, for (a,b) = (1,2) and (2,1)
+  function states(a,b)
+    lcell_a, lcell_b = Fill(Int8(a),length(bgfacet_to_mask)), Fill(Int8(b),length(bgfacet_to_mask))
+    bgfacet_to_inoutcut = _compute_inoutcut_intersection.(
+      _compute_bgfacet_to_inoutcut(cut,geo_plus,lcell_a),_compute_bgfacet_to_inoutcut(cut,geo_minus,lcell_b))
+    subfacet_to_inout = _compute_inoutcut_intersection.(
+      _compute_subfacet_to_inout(cut,geo_plus,lcell_a),_compute_subfacet_to_inout(cut,geo_minus,lcell_b))
+    bgfacet_to_inoutcut, subfacet_to_inout
+  end
+  function has_pieces(bgfacet_to_inoutcut,subfacet_to_inout)
+    mask = bgfacet_to_inoutcut .== IN
+    mask[subfacet_to_bgfacet[subfacet_to_inout .== IN]] .= true
+    mask
+  end
+  facets_12, subfacets_12 = states(1,2)
+  facets_21, subfacets_21 = states(2,1)
+  has_12 = has_pieces(facets_12,subfacets_12)
+  has_21 = has_pieces(facets_21,subfacets_21)
+  @notimplementedif any(bgfacet_to_mask .& has_12 .& has_21) "geo_plus on both sides of a facet"
+
+  # ⁺ is the cell that sees geo_plus
+  bgfacet_to_lcell = map(m -> m ? Int8(2) : Int8(1), has_21)
+  bgfacet_to_inoutcut = map((l,a,b) -> l == 1 ? a : b, bgfacet_to_lcell, facets_12, facets_21)
+  subfacet_to_inout = map((f,a,b) -> bgfacet_to_lcell[f] == 1 ? a : b, subfacet_to_bgfacet, subfacets_12, subfacets_21)
+
+  plus = BoundaryTriangulation(
+    cut,in_or_out,bgfacet_to_mask,bgfacet_to_lcell,bgfacet_to_inoutcut,subfacet_to_inout)
+  minus = BoundaryTriangulation(
+    cut,in_or_out,bgfacet_to_mask,Int8(3) .- bgfacet_to_lcell,bgfacet_to_inoutcut,subfacet_to_inout)
+  return SkeletonTriangulation(plus,minus)
+end
+
+# Facets in `in_or_out` among the ones in `bgfacet_to_mask`, seen from the cells `bgfacet_to_lcell`
+function BoundaryTriangulation(
+  cut::EmbeddedFacetDiscretization,
+  in_or_out::Tuple,
+  bgfacet_to_mask::AbstractVector,
+  bgfacet_to_lcell::AbstractVector,
+  bgfacet_to_inoutcut::AbstractVector,
+  subfacet_to_inout::AbstractVector)
+
+  a = BoundaryTriangulation(
+    cut,in_or_out[1],bgfacet_to_mask,bgfacet_to_lcell,bgfacet_to_inoutcut,subfacet_to_inout
+  )
+  b = BoundaryTriangulation(
+    cut,in_or_out[2],bgfacet_to_mask,bgfacet_to_lcell,bgfacet_to_inoutcut,subfacet_to_inout
+  )
+  return iszero(num_cells(a)) ? b : lazy_append(a,b)
+end
+
+function BoundaryTriangulation(
   cut::EmbeddedFacetDiscretization,
   in_or_out::Integer,
-  geo::CSG.Geometry)
+  bgfacet_to_mask::AbstractVector,
+  bgfacet_to_lcell::AbstractVector,
+  bgfacet_to_inoutcut::AbstractVector,
+  subfacet_to_inout::AbstractVector)
 
-  bgfacet_to_inoutcut = compute_bgfacet_to_inoutcut(cut,geo)
-  bgfacet_to_mask = lazy_map(isequal(in_or_out), bgfacet_to_inoutcut)
-  _restrict_boundary_triangulation(cut.bgmodel,facets,bgfacet_to_mask)
+  mask = bgfacet_to_mask .& (bgfacet_to_inoutcut .== in_or_out)
+  return BoundaryTriangulation(cut.bgmodel,mask,bgfacet_to_lcell)
 end
 
 function BoundaryTriangulation(
-  facets::BoundaryTriangulation,
   cut::EmbeddedFacetDiscretization,
   in_or_out::ActiveInOrOut,
-  geo::CSG.Geometry)
+  bgfacet_to_mask::AbstractVector,
+  bgfacet_to_lcell::AbstractVector,
+  bgfacet_to_inoutcut::AbstractVector,
+  subfacet_to_inout::AbstractVector)
 
-  bgfacet_to_inoutcut = compute_bgfacet_to_inoutcut(cut,geo)
-  bgfacet_to_mask = lazy_map( a->a==CUT || a==in_or_out.in_or_out, bgfacet_to_inoutcut)
-  _restrict_boundary_triangulation(cut.bgmodel,facets,bgfacet_to_mask)
+  mask = bgfacet_to_mask .& ((bgfacet_to_inoutcut .== CUT) .| (bgfacet_to_inoutcut .== in_or_out.in_or_out))
+  return BoundaryTriangulation(cut.bgmodel,mask,bgfacet_to_lcell)
 end
 
 function BoundaryTriangulation(
-  _facets::BoundaryTriangulation,
   cut::EmbeddedFacetDiscretization,
   in_or_out::CutInOrOut,
-  geo::CSG.Geometry)
+  bgfacet_to_mask::AbstractVector,
+  bgfacet_to_lcell::AbstractVector,
+  bgfacet_to_inoutcut::AbstractVector,
+  subfacet_to_inout::AbstractVector)
 
-  bgfacet_to_inoutcut = compute_bgfacet_to_inoutcut(cut,geo)
-  bgfacet_to_mask = lazy_map(isequal(CUT), bgfacet_to_inoutcut)
-  facets = _restrict_boundary_triangulation(cut.bgmodel,_facets,bgfacet_to_mask)
-
-  facet_to_bgfacet = facets.glue.face_to_bgface
-  n_bgfacets = num_facets(cut.bgmodel)
-  bgfacet_to_facet = zeros(Int,n_bgfacets)
-  bgfacet_to_facet[facet_to_bgfacet] .= 1:length(facet_to_bgfacet)
-
-  subfacet_to_inoutcut = lazy_map(Reindex(bgfacet_to_inoutcut),cut.subfacets.cell_to_bgcell)
-  _subfacet_to_facet = lazy_map(Reindex(bgfacet_to_facet),cut.subfacets.cell_to_bgcell)
-
-  subfacet_to_inout = compute_subfacet_to_inout(cut,geo)
-  pred(a,b,c) = !iszero(c) && a==CUT && b==in_or_out.in_or_out
-  mask = lazy_map( pred, subfacet_to_inoutcut, subfacet_to_inout, _subfacet_to_facet )
-  newsubfacets = findall(mask)
-  subfacets = SubCellData(cut.subfacets,newsubfacets)
-  subfacet_to_facet = bgfacet_to_facet[subfacets.cell_to_bgcell]
-
-  SubFacetBoundaryTriangulation(facets,subfacets,subfacet_to_facet)
-end
-
-function _restrict_boundary_triangulation(model,facets,bgfacet_to_mask)
-  facet_to_bgfacet = facets.glue.face_to_bgface
-  
-  n_bgfacets = length(bgfacet_to_mask)
-  new_bgfacet_to_mask = fill(false,n_bgfacets)
-  new_bgfacet_to_mask[facet_to_bgfacet] .= view(bgfacet_to_mask,facet_to_bgfacet)
-
-  new_bgfacet_to_lcell = fill(Int8(1),n_bgfacets)
-  new_bgfacet_to_lcell[facet_to_bgfacet] .= facets.glue.face_to_lcell
-
-  BoundaryTriangulation(model,new_bgfacet_to_mask,new_bgfacet_to_lcell)
+  facet_mask = bgfacet_to_mask .& (bgfacet_to_inoutcut .== CUT)
+  subfacet_mask = facet_mask[cut.subfacets.cell_to_bgcell] .& (subfacet_to_inout .== in_or_out.in_or_out)
+  return SubFacetBoundaryTriangulation(cut,facet_mask,subfacet_mask,bgfacet_to_lcell)
 end
 
 function compute_bgfacet_to_inoutcut(cut::EmbeddedFacetDiscretization,geo::CSG.Geometry)
-
-  tree = get_tree(geo)
-
-  function conversion(data)
-    f,name,meta = data
-    oid = objectid(f)
-    ls = cut.oid_to_ls[oid]
-    cell_to_inoutcut = cut.ls_to_facet_to_inoutcut[ls]
-    cell_to_inoutcut, name, meta
-  end
-
-  newtree = replace_data(identity,conversion,tree)
-  compute_inoutcut(newtree)
+  _compute_inoutcut(cut,geo,cut.ls_to_facet_to_inoutcut)
 end
 
 function compute_subfacet_to_inout(cut::EmbeddedFacetDiscretization,geo::CSG.Geometry)
+  _compute_inoutcut(cut,geo,cut.ls_to_subfacet_to_inout)
+end
 
-  tree = get_tree(geo)
+# Seen from the cells `bgfacet_to_lcell`: level sets are OUT on the cells outside their domain
+function _compute_bgfacet_to_inoutcut(cut::EmbeddedFacetDiscretization,geo::CSG.Geometry,bgfacet_to_lcell)
+  bgfacet_to_cell = _bgfacet_to_cell(cut,bgfacet_to_lcell)
+  _compute_inoutcut(cut,geo,_restrict_to_domains(cut,cut.ls_to_facet_to_inoutcut,bgfacet_to_cell))
+end
 
+function _compute_subfacet_to_inout(cut::EmbeddedFacetDiscretization,geo::CSG.Geometry,bgfacet_to_lcell)
+  subfacet_to_cell = _bgfacet_to_cell(cut,bgfacet_to_lcell)[cut.subfacets.cell_to_bgcell]
+  _compute_inoutcut(cut,geo,_restrict_to_domains(cut,cut.ls_to_subfacet_to_inout,subfacet_to_cell))
+end
+
+function _compute_inoutcut(cut::EmbeddedFacetDiscretization,geo::CSG.Geometry,ls_to_values)
   function conversion(data)
     f,name,meta = data
-    oid = objectid(f)
-    ls = cut.oid_to_ls[oid]
-    cell_to_inoutcut = cut.ls_to_subfacet_to_inout[ls]
-    cell_to_inoutcut, name, meta
+    ls_to_values[cut.oid_to_ls[objectid(f)]], name, meta
   end
-
-  newtree = replace_data(identity,conversion,tree)
+  newtree = replace_data(identity,conversion,get_tree(geo))
   compute_inoutcut(newtree)
+end
+
+# The `lcell`-th cell around each facet, 0 if there is none
+function _bgfacet_to_cell(cut::EmbeddedFacetDiscretization,bgfacet_to_lcell)
+  D = num_cell_dims(cut.bgmodel)
+  bgfacet_to_cells = get_faces(get_grid_topology(cut.bgmodel),D-1,D)
+  map((cells,lcell) -> lcell <= length(cells) ? cells[lcell] : zero(eltype(cells)), bgfacet_to_cells, bgfacet_to_lcell)
+end
+
+# Values of the level sets on the items (facets or subfacets) seen from `item_to_cell`
+function _restrict_to_domains(cut::EmbeddedFacetDiscretization,ls_to_values,item_to_cell)
+  D = num_cell_dims(cut.bgmodel)
+  ls_to_values = copy(ls_to_values)
+  for leaf in Leaves(get_tree(cut.geo))
+    f = first(leaf.data)
+    ls = cut.oid_to_ls[objectid(f)]
+    cell_mask = get_domain_mask(cut.bgmodel,f,D)
+    ls_to_values[ls] = map((v,c) -> iszero(c) || cell_mask[c] ? v : Int8(OUT), ls_to_values[ls], item_to_cell)
+  end
+  ls_to_values
 end
 
 """
@@ -312,6 +408,22 @@ struct SubFacetBoundaryTriangulation{Dc,Dp,T} <: Triangulation{Dc,Dp}
       cell_ref_map,
       subgrid)
   end
+end
+
+function SubFacetBoundaryTriangulation(
+  cut::EmbeddedFacetDiscretization, facet_mask, subfacet_mask, facet_to_lcell
+)
+  bgmodel = get_background_model(cut)
+  facets  = BoundaryTriangulation(bgmodel, facet_mask, facet_to_lcell)
+
+  facet_to_bgfacet = facets.glue.face_to_bgface
+  bgfacet_to_facet = Arrays.find_inverse_index_map(facet_to_bgfacet, num_facets(bgmodel))
+
+  newsubfacets = findall(subfacet_mask)
+  subfacets = SubCellData(cut.subfacets,newsubfacets)
+  subfacet_to_facet = bgfacet_to_facet[subfacets.cell_to_bgcell]
+
+  return SubFacetBoundaryTriangulation(facets,subfacets,subfacet_to_facet)
 end
 
 function get_background_model(a::SubFacetBoundaryTriangulation)

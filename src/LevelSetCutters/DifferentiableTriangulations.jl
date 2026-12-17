@@ -402,7 +402,7 @@ function extract_dualized_cell_values(
   bg_ctypes = get_cell_type(bgmodel)
   bgcell_to_polys = expand_cell_data(get_polytopes(bgmodel),bg_ctypes)
   bgcell_to_rcoords = lazy_map(get_vertex_coordinates,bgcell_to_polys)
-  bgcell_to_fields = CellData.get_data(φh)
+  bgcell_to_fields = CellData.get_data(change_domain(φh,Triangulation(bgmodel),ReferenceDomain()))
   bgcell_to_values = lazy_map(evaluate,bgcell_to_fields,bgcell_to_rcoords)
   # When φh has complex-valued DOFs, we define the geometry using the real part.
   bgcell_to_rvalues = lazy_map(real,bgcell_to_values)

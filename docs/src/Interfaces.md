@@ -81,6 +81,7 @@ EmbeddedBoundary(::EmbeddedDiscretization)
 GhostSkeleton(::EmbeddedDiscretization)
 Gridap.Geometry.BoundaryTriangulation(::EmbeddedFacetDiscretization,::Any)
 Gridap.Geometry.SkeletonTriangulation(::EmbeddedFacetDiscretization,::Any)
+Gridap.Geometry.InterfaceTriangulation(::EmbeddedFacetDiscretization,::Any,::Any,::Any)
 SubFaceTriangulation
 SubCellTriangulation
 SubFacetTriangulation
