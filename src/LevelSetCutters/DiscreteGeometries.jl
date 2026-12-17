@@ -149,7 +149,7 @@ function DiscreteGeometry(φh::CellField,model::DiscreteModel;name::String="")
   point_to_value = ones(T,num_nodes(grid)) # nodes outside Ω: ignored
   for (nodes,values) in zip(get_cell_node_ids(grid),get_cell_dof_values(φh,Ωbg))
     if !isempty(values) # cells outside Ω have no dofs
-      point_to_value[nodes] .= real.(values)
+      point_to_value[nodes] .= real.(view(values,1:length(nodes)))
     end
   end
   point_to_coords = collect1d(get_node_coordinates(grid))
