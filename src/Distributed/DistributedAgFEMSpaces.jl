@@ -162,7 +162,7 @@ function generate_aggregated_space_constraints(
   end |> tuple_of_arrays
 
   # ghost dofs cannot see if one interior cell is around
-  gids = GridapDistributed.generate_gids(trian,spaces)
+  gids = GridapDistributed.generate_gids(cell_gids,spaces)
   consistent!(PVector(dof_is_agg, partition(gids))) |> wait
 
   function aggfem_callback(sDOF_to_dof, sDOF_gids)
@@ -252,9 +252,7 @@ function generate_merged_space_constraints(
       for bgroot in cell_to_bgroot
     ]
     cell_to_gcell = bgcell_to_gcell[cell_to_bgcell]
-
     cell_to_dofs = get_cell_dof_ids(space)
-
     nfdofs = num_free_dofs(space)
 
     # Fill dof_is_amr
@@ -268,25 +266,46 @@ function generate_merged_space_constraints(
       cell_to_gcell,local_to_owner(cell_ids)
     )
 
-    # Remove agg dofs that are ill-posed hanging or masters of well-posed hanging
-    amr_only_sDOF = findall(dof->!dof_is_agg[dof], amr_sDOF_to_dof)
-    is_mfdof_of_well_posed_hanging = falses(nfdofs)  # amr masters are always local
-    for sDOF in amr_only_sDOF
-      masters = amr_sDOF_to_dofs[sDOF]
-      fmasters = masters[masters .> 0]
-      is_mfdof_of_well_posed_hanging[fmasters] .= true
-    end
-    dof_is_agg[dof_is_amr] .= false
-    dof_is_agg[is_mfdof_of_well_posed_hanging] .= false
-
     return cell_to_root, cell_to_dofs, dof_is_amr, dof_is_agg, fdof_to_cell, fdof_to_ldof, ltrian
   end |> tuple_of_arrays
 
-  gids = GridapDistributed.generate_gids(trian,spaces)
-  # amr constraints on ghost dofs are not necessarily consistent
-  consistent!(PVector(dof_is_amr, partition(gids))) |> wait
-  # ghost dofs cannot see if one interior cell is around
-  consistent!(PVector(dof_is_agg, partition(gids))) |> wait
+  gids = GridapDistributed.generate_gids(cell_gids,spaces)
+
+  # Mark the free masters of well-posed hanging dofs. We only use the OWNED hanging dofs,
+  # since for the ghost ones
+  #   - we might not see all the cells around them, so `dof_is_agg` can be wrong.
+  #   - their rows can be incomplete, if the coarse cell is not local.
+  # The masters of an owned hanging dof are local but not always owned, so the marks are
+  # then sent to the owners of the masters.
+  dof_is_master_of_well_posed_hanging = map(
+    dof_is_agg, amr_sDOF_to_dof, amr_sDOF_to_dofs, partition(gids)
+  ) do dof_is_agg, amr_sDOF_to_dof, amr_sDOF_to_dofs, dof_ids
+    marks = zeros(Int32,length(dof_is_agg))
+    dof_to_owner = local_to_owner(dof_ids)
+    for (sDOF, dof) in enumerate(amr_sDOF_to_dof)
+      if dof_to_owner[dof] == part_id(dof_ids) # owned dof
+        @check !isempty(amr_sDOF_to_dofs[sDOF]) "There are owned hanging dofs without masters."
+        dof_is_agg[dof] && continue
+        for master in amr_sDOF_to_dofs[sDOF]
+          (master > 0) && (marks[master] = 1)
+        end
+      end
+    end
+    return marks
+  end
+  assemble!(PVector(dof_is_master_of_well_posed_hanging, partition(gids))) |> wait
+
+  # Constraint set of each dof: hanging (1), aggregated (2) or none (0). Hanging dofs are never
+  # aggregated, and neither are the masters of well-posed hanging dofs.
+  # This is only right for the owned dofs, so we then send it to the ghosts.
+  dof_to_constraint = map(
+    dof_is_amr, dof_is_agg, dof_is_master_of_well_posed_hanging
+  ) do dof_is_amr, dof_is_agg, marks
+    map(dof_is_amr, dof_is_agg, marks) do is_amr, is_agg, mark
+      is_amr ? Int32(1) : (is_agg && iszero(mark)) ? Int32(2) : Int32(0)
+    end
+  end
+  consistent!(PVector(dof_to_constraint, partition(gids))) |> wait
 
   function aggfem_callback(sDOF_to_DOF, sDOF_gids)
 
@@ -360,10 +379,6 @@ function generate_merged_space_constraints(
     ) |> tuple_of_arrays
 
     return amr_sDOF_to_DOFs, amr_sDOF_to_coeffs
-  end
-
-  dof_to_constraint = map(dof_is_amr,dof_is_agg) do dof_is_amr, dof_is_agg
-    map((amr, agg) -> amr ? 1 : agg ? 2 : 0, dof_is_amr, dof_is_agg)
   end
 
   return GridapDistributed.generate_distributed_constraints(
