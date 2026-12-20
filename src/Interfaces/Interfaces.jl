@@ -1,6 +1,7 @@
 module Interfaces
 
 using FillArrays
+using AbstractTrees: Leaves
 
 using Gridap
 using Gridap.Helpers
@@ -15,6 +16,7 @@ import GridapEmbedded.CSG: get_geometry
 import Gridap.Geometry: UnstructuredGrid
 import Gridap.Geometry: BoundaryTriangulation
 import Gridap.Geometry: SkeletonTriangulation
+import Gridap.Geometry: InterfaceTriangulation
 import Gridap.Geometry: Triangulation
 import Gridap.Geometry: DiscreteModel
 import Gridap.Geometry: get_node_coordinates
@@ -56,8 +58,12 @@ export PHYSICAL_IN
 export PHYSICAL_OUT
 export EmbeddedDiscretization
 export EmbeddedFacetDiscretization
+export SubFaceData
 export SubCellData
 export SubFacetData
+export SubFaceTriangulation
+export ImmersedFaceData
+export ImmersedDiscreteModel
 export Cutter
 export cut
 export cut_facets
@@ -88,9 +94,9 @@ const ACTIVE_IN = ActiveInOrOut(IN)
 const ACTIVE_OUT = ActiveInOrOut(OUT)
 const ACTIVE = ACTIVE_IN
 
-include("SubCellTriangulations.jl")
+include("SubFaceData.jl")
 
-include("SubFacetTriangulations.jl")
+include("SubFaceTriangulations.jl")
 
 include("EmbeddedDiscretizations.jl")
 
@@ -99,6 +105,8 @@ include("EmbeddedFacetDiscretizations.jl")
 include("CutFaceBoundaryTriangulations.jl")
 
 include("Cutters.jl")
+
+include("ImmersedDiscreteModels.jl")
 
 function Simplex(p::Polytope)
   D = num_cell_dims(p)

@@ -14,4 +14,8 @@ using Test
 
 @testset "GeometricalDifferentiation" begin include("GeometricalDifferentiationTests.jl") end
 
+@testset "RecursivePlaneCutter" begin include("RecursivePlaneCutterTests.jl") end
+
+@testset "SubdomainLevelSets" begin include("SubdomainLevelSetsTests.jl") end
+
 end # module

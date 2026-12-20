@@ -1,10 +1,30 @@
 # Changelog
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+- Added drivers for Darcy flow using the BGP method. Since PR[#122](https://github.com/gridap/GridapEmbedded.jl/pull/122).
+- Generalised `CutCellData` and `CutFacetData` into a single `CutFaceData`. Since PR[#124](https://github.com/gridap/GridapEmbedded.jl/pull/132).
+- Added `RecursivePlaneCutter`, a new cutter based on plane cutting of convex polytopes (similar to STLCutters.jl, but limited to convex polytopes). Since PR[#124](https://github.com/gridap/GridapEmbedded.jl/pull/132).
+- Added `ImmersedDiscreteModel`, a new model for immersed discrete geometries. Since PR[#124](https://github.com/gridap/GridapEmbedded.jl/pull/132).
+- Changes to support level sets defined on subdomains. Since PR[#137](https://github.com/gridap/GridapEmbedded.jl/pull/137):
+  + Level sets defined on a subdomain: `DiscreteGeometry(φh,model)` with `φh` an FE function on a triangulation `Ω` of `model`, and `DiscreteGeometry(f,Ω::Triangulation)`, describe the set `{x ∈ Ω : φ(x) < 0}`. They are `OUT` outside `Ω`, so they can be combined with CSG with any other geometry, including level sets on other (possibly overlapping) subdomains. Supported by `LevelSetCutter` (including shape derivatives) and `RecursivePlaneCutter`.
+  + `DiscreteGeometry(φh,model)` reads the nodal values of `φh` from its cell dofs instead of its free dofs, so it no longer requires dofs to be numbered as the model nodes (e.g. it now works with Dirichlet dofs).
+  + `Triangulation`, `EmbeddedBoundary` and `GhostSkeleton` accept an optional first argument, a triangulation `Ωt` of the background model or a mask on the background cells (facets for `GhostSkeleton`), to restrict the result to `Ωt`.
+  + CSG operations (`union`, `intersect`, `setdiff`, `!`) for `DistributedDiscreteGeometry`.
+  + `SkeletonTriangulation(facets,cutfacets,in_or_out,name)` and `BoundaryTriangulation(facets,cutfacets,in_or_out,name)`, selecting the geometry by name.
+
+## [0.9.12] - 2026-09-09
+
+### Added
+
+- Add support for complex-valued dofs. Since PR [#130](https://github.com/gridap/GridapEmbedded.jl/pull/130).
 
 ### Fixed
 

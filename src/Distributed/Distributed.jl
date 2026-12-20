@@ -23,6 +23,7 @@ using GridapEmbedded.Interfaces: ActiveInOrOut
 using GridapEmbedded.Interfaces: SubFacetTriangulation
 using GridapEmbedded.Interfaces: SubCellData
 using GridapEmbedded.Interfaces: SubFacetData
+using GridapEmbedded.Interfaces: SubFaceData
 using GridapEmbedded.Interfaces: AbstractEmbeddedDiscretization
 using GridapEmbedded.Interfaces: CutFaceBoundaryTriangulation
 using GridapEmbedded.Interfaces: CutFaceSkeletonTriangulation
@@ -68,6 +69,7 @@ import GridapEmbedded.LevelSetCutters: discretize, DiscreteGeometry
 import Gridap.Geometry: Triangulation
 import Gridap.Geometry: SkeletonTriangulation
 import Gridap.Geometry: BoundaryTriangulation
+import Gridap.Geometry: InterfaceTriangulation
 import Gridap.Geometry: get_background_model
 import Gridap.Geometry: num_cells
 import Gridap.CellData: get_tangent_vector
