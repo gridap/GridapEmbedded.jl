@@ -12,6 +12,7 @@ using Gridap.Geometry
 using Gridap.Geometry: get_vertex_coordinates,get_faces
 
 using GridapEmbedded.CSG
+using GridapEmbedded.Distributed: DistributedAggregationStrategy, LocalRoots, RemoteRoots
 using GridapEmbedded.LevelSetCutters
 
 function update_labels!(e::Integer,model::DistributedDiscreteModel,f_Γ::Function,name::String)
@@ -65,7 +66,9 @@ function main(distribute,parts;
   threshold=1,
   n=8,
   cells=(n,n),
-  geometry=:circle)
+  geometry=:circle,
+  roots=LocalRoots(),
+  ghost=2)
 
   ranks = distribute(LinearIndices((prod(parts),)))
 
@@ -78,7 +81,7 @@ function main(distribute,parts;
     :remotes => remotes_geometry,
   )
 
-  bgmodel,_geo = geometries[geometry](ranks,parts,cells)
+  bgmodel,_geo = geometries[geometry](ranks,parts,cells,ghost)
   update_labels!(1,bgmodel,x->iszero(x[1]) || iszero(x[2]),"outer_boundary")
 
   geo = discretize(_geo,bgmodel)
@@ -91,7 +94,7 @@ function main(distribute,parts;
   cutgeo = cut(bgmodel,geo)
   cutgeo_facets = cut_facets(bgmodel,geo)
 
-  strategy = AggregateCutCellsByThreshold(threshold)
+  strategy = DistributedAggregationStrategy(AggregateCutCellsByThreshold(threshold),roots)
   bgmodel,cutgeo,aggregates = aggregate(strategy,cutgeo)
 
   Ω_bg = Triangulation(bgmodel)
@@ -110,7 +113,7 @@ function main(distribute,parts;
 
   Vstd = FESpace(Ω_act,reffe;dirichlet_tags="outer_boundary")
 
-  V = AgFEMSpace(bgmodel,Vstd,aggregates)
+  V = AgFEMSpace(Vstd,aggregates)
   U = TrialFESpace(V,ud)
 
   γd = 10.0
@@ -166,28 +169,34 @@ function main(distribute,parts;
 
 end
 
-function circle_geometry(ranks,parts,cells)
+# The geometries have to be periodic: the ghost cells across a periodic boundary are located
+# outside of the domain, and the geometry is evaluated there. Otherwise, the processors
+# do not agree on which ghost cells are cut. This is required for each level set of the
+# geometry, i.e. it is not enough for a union of non-periodic geometries to be periodic.
+
+periodic_distance(x) = abs(mod(x+0.5,1.0)-0.5) # distance to the closest integer
+
+# Periodic array of disks. Since R > 0.5, each disk overlaps with its periodic images.
+function circle_geometry(ranks,parts,cells,ghost=2)
   p0 = Point(0.5,0.5)
   R = 0.55
-  geo = disk(R,x0=p0)
-  bgmodel = CartesianDiscreteModel(ranks,parts,(0,1,0,1),cells;isperiodic=(true,true))
+  geo = AnalyticalGeometry(x -> sqrt(sum(map(abs2∘periodic_distance,Tuple(x-p0)))) - R)
+  bgmodel = CartesianDiscreteModel(
+    ranks,parts,(0,1,0,1),cells;isperiodic=(true,true),ghost=map(i->ghost,cells)
+  )
   bgmodel,geo
 end
 
-function remotes_geometry(ranks,parts,cells)
-  x0 = Point(0.0,0.4)
-  d1 = VectorValue(1.0,0.0)
-  d2 = VectorValue(0.0,0.2)
-  geo1 = quadrilateral(;x0=x0,d1=d1,d2=d2)
-
-  x0 = Point(0.4,0.0)
-  d1 = VectorValue(0.2,0.0)
-  d2 = VectorValue(0.0,1.0)
-  geo2 = quadrilateral(;x0=x0,d1=d1,d2=d2)
+# Two periodic arrays of strips, one in each direction.
+function remotes_geometry(ranks,parts,cells,ghost=2)
+  geo1 = AnalyticalGeometry(x -> periodic_distance(x[2]-0.5) - 0.1)
+  geo2 = AnalyticalGeometry(x -> periodic_distance(x[1]-0.5) - 0.1)
   geo = union(geo1,geo2)
 
   domain = (0, 1, 0, 1)
-  bgmodel = CartesianDiscreteModel(ranks,parts,domain,cells;isperiodic=(true,true))
+  bgmodel = CartesianDiscreteModel(
+    ranks,parts,domain,cells;isperiodic=(true,true),ghost=map(i->ghost,cells)
+  )
   bgmodel,geo
 end
 

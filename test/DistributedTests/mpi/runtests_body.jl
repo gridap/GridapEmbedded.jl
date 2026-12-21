@@ -46,11 +46,10 @@ function all_tests(distribute,parts)
   DistributedSubdomainLevelSetsTests.main(distribute,parts)
   PArrays.toc!(t,"DistributedSubdomainLevelSets")
 
-  ## Disabled due to Issue #87
-  # PArrays.tic!(t)
-  # PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,(4,4),cells=(31,31),geometry=:circle)
-  # PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,(4,1),cells=(31,31),geometry=:remotes)
-  # PArrays.toc!(t,"PeriodicDistributedDiscreteGeometryPoisson")
+  PArrays.tic!(t)
+  PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,parts,cells=(31,31),geometry=:circle)
+  PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,(prod(parts),1),cells=(31,31),geometry=:remotes)
+  PArrays.toc!(t,"PeriodicDistributedDiscreteGeometryPoisson")
 
   if prod(parts) == 4
     DistributedAggregatesTests.main(distribute,parts)
