@@ -410,8 +410,6 @@ function run_distributed_agfem(distribute,
   # (TMP) This gives wrong output when root is not owned, but does not affect below.
   lcell_to_lroot = _local_aggregates(lcell_to_root,cell_gids)
 
-  aggdof_to_fdof, aggdof_to_dofs, aggdof_to_coeffs = AgFEMSpace(V,lcell_to_lroot,agg_cell_indices)
-
   # # Proper sanity check to use when full table of constraints computed
   # Vagg = AgFEMSpace(V,lcell_to_lroot,agg_cell_indices)
   # u(x) = x[1]+x[2]

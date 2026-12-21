@@ -808,24 +808,6 @@ function change_bgmodel(
   )
 end
 
-function change_bgmodel(
-  cut::EmbeddedFacetDiscretization,
-  newmodel::DiscreteModel,
-  facet_to_newfacet=1:num_facets(get_background_model(cut))
-)
-  nfacets = num_facets(newmodel)
-  ls_to_bgf_to_ioc = map(cut.ls_to_facet_to_inoutcut) do bgf_to_ioc
-    new_bgf_to_ioc = Vector{Int8}(undef,nfacets)
-    new_bgf_to_ioc[facet_to_newfacet] = bgf_to_ioc
-    return new_bgf_to_ioc
-  end
-  subfacets = change_bgmodel(cut.subfacets,facet_to_newfacet)
-  EmbeddedFacetDiscretization(
-    newmodel, ls_to_bgf_to_ioc, subfacets,
-    cut.ls_to_subfacet_to_inout, cut.oid_to_ls, cut.geo
-  )
-end
-
 function change_bgmodel(st::SubFaceData{Df},cell_to_newcell) where Df
   cell_to_bgcell = lazy_map(Reindex(cell_to_newcell),st.cell_to_bgcell)
   SubFaceData{Df}(
