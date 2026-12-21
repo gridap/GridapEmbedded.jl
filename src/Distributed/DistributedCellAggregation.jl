@@ -57,6 +57,9 @@ function aggregate(
 end
 
 ###########################################################################################
+###########################################################################################
+###########################################################################################
+###########################################################################################
 # LocalRoots
 
 function aggregate(
@@ -111,7 +114,7 @@ function aggregate(
   agg_cutgeo = DistributedEmbeddedDiscretization(local_views(cutgeo),agg_bgmodel)
   aggregates = _local_aggregates(lcell_to_groot,get_cell_gids(agg_bgmodel))
 
-  agg_bgmodel,agg_cutgeo,aggregates
+  return agg_bgmodel, agg_cutgeo, aggregates
 end
 
 _local_geometries(geo,cutgeo) = map(c -> geo,local_views(cutgeo))
@@ -155,7 +158,7 @@ function find_optimal_roots!(lcell_to_root,lcell_to_value,lcell_to_owner,cell_in
   t3 = consistent!(PVector(lcell_to_owner,cell_indices,owners_cache))
   wait(t1); wait(t2); wait(t3)
 
-  lcell_to_root, lcell_to_value, lcell_to_owner
+  return lcell_to_root, lcell_to_value, lcell_to_owner
 end
 
 # Sends the ghost values to their owners, without touching the owned values. The received 
@@ -227,6 +230,9 @@ function _check_local_roots(
 end
 
 ###########################################################################################
+###########################################################################################
+###########################################################################################
+###########################################################################################
 # RemoteRoots
 
 function aggregate(
@@ -242,7 +248,7 @@ function aggregate(
     aggregates = change_bgmodel(aggregates,get_cell_gids(bgmodel))
   end
   laggregates = _local_aggregates(aggregates,get_cell_gids(bgmodel))
-  bgmodel,cutgeo,laggregates
+  return bgmodel, cutgeo, laggregates
 end
 
 function distributed_aggregate(
@@ -357,7 +363,7 @@ function _distributed_aggregate_by_threshold_barrier(
     end
   end
 
-  cell_to_cellin, cell_to_root_part, cell_to_neig
+  return cell_to_cellin, cell_to_root_part, cell_to_neig
 end
 
 function _aggregate_one_step!(c1,c2,gids::PRange,
@@ -485,7 +491,7 @@ function _find_best_neighbor_from_centroid_distance(
       end
     end
   end
-  best_neigh_cell
+  return best_neigh_cell
 end
 
 function _add_ghost_values(own_v,gids::PRange)
@@ -496,7 +502,7 @@ function _add_ghost_values(own_v,gids::PRange)
     l[o_to_l] = o
   end
   PVector(local_v,partition(gids)) |> consistent! |> wait
-  local_v
+  return local_v
 end
 
 function _get_cell_measure(trian1::Triangulation,trian2::Triangulation)
@@ -507,140 +513,149 @@ function _get_cell_measure(trian1::Triangulation,trian2::Triangulation)
   end
 end
 
-function merge_nodes(model::DistributedDiscreteModel)
-  node_gids = get_face_gids(model,0)
-  cell_gids = get_cell_gids(model)
-  models = map(local_views(model),local_views(node_gids)) do model,node_ids
-    merge_nodes(model,node_ids)
-  end
-  DistributedDiscreteModel(models,cell_gids)
-end
-
-function merge_nodes(model::DiscreteModel,ids)
-  l_to_g = local_to_global(ids)
-  n_global = length(global_to_local(ids))
-  n_local = length(l_to_g)
-  g_to_l = VectorFromDict(reverse(l_to_g),reverse(1:length(l_to_g)),n_global)
-  l_to_lparent = g_to_l[l_to_g]
-  lnew_to_l = findall(map(==,l_to_lparent,1:n_local))
-  l_to_lnew = zeros(Int,n_local)
-  l_to_lnew[lnew_to_l] = 1:length(lnew_to_l)
-  g_to_lnew = VectorFromDict(reverse(l_to_g[lnew_to_l]),
-                             reverse(1:length(lnew_to_l)),
-                             n_global)
-  l_to_lnew = g_to_lnew[l_to_g]
-
-  grid = get_grid(model)
-  coords = get_node_coordinates(grid)
-  conn = get_cell_node_ids(grid)
-  reffes = get_reffes(grid)
-  ctypes = get_cell_type(grid)
-
-  coords = coords[lnew_to_l]
-  conn = map(Broadcasting(Reindex(l_to_lnew)),conn) |> Table
-  grid = UnstructuredGrid(coords,conn,reffes,ctypes)
-  UnstructuredDiscreteModel(grid)
-end
-
 function add_remote_cells(model::DistributedDiscreteModel,remote_cells,remote_parts)
-  # Send remote gids to owners
-  snd_ids = remote_parts
-  snd_remotes = remote_cells
-  graph = ExchangeGraph(snd_ids)
-  rcv_remotes = allocate_exchange(snd_remotes,graph)
-  exchange!(rcv_remotes,snd_remotes,graph) |> wait
-
-  # Send remote coordinates
+  D = num_cell_dims(model)
   gids = get_cell_gids(model)
-  snd_gids = rcv_remotes
-  snd_lids = map(global_to_local(gids),snd_gids) do g_to_l,gids
-    map(Reindex(g_to_l),gids)
-  end
-  snd_coords = map(local_views(model),snd_lids) do m,lids
-    T = eltype(eltype(get_cell_coordinates(m)))
-    coords = map(lids) do lids
-      coords = map(Reindex(get_cell_coordinates(m)),lids)
-      reduce(append!,coords,init=T[])
-    end
-    Vector{Vector{T}}(coords)
-  end
+
+  # Send the gids of the remote cells to their owners
+  graph = ExchangeGraph(remote_parts)
+  rcv_gids = allocate_exchange(remote_cells,graph)
+  exchange!(rcv_gids,remote_cells,graph) |> wait
+
+  # Gather the data of the requested cells, and send it back
+  snd_coords, snd_entities = map(
+    local_views(model),global_to_local(gids),rcv_gids
+  ) do model, gid_to_lid, nbor_to_gids
+    nbor_to_cells = JaggedArray(gid_to_lid[nbor_to_gids.data],nbor_to_gids.ptrs)
+    _gather_cell_coordinates(model,nbor_to_cells), _gather_cell_entities(model,nbor_to_cells)
+  end |> tuple_of_arrays
+
   rgraph = reverse(graph)
   rcv_coords = allocate_exchange(snd_coords,rgraph)
-  exchange!(rcv_coords,snd_coords,rgraph) |> wait
+  rcv_entities = allocate_exchange(snd_entities,rgraph)
+  t1 = exchange!(rcv_coords,snd_coords,rgraph)
+  t2 = exchange!(rcv_entities,snd_entities,rgraph)
+  wait(t1); wait(t2)
 
-  # Build remote grids
-  ncells = map(remote_cells) do cells
-    sum(length,cells,init=0)
+  # Append the remote cells
+  _models = map(local_views(model),rcv_coords) do model, rcv_coords
+    _append_isolated_cells(model,rcv_coords.data)
   end
-  reffes = map(get_reffes,local_views(model))
-  reffe = map(only,reffes)
-  ctypes = map(n->ones(Int,n),ncells)
-  coords = map(PartitionedArrays.getdata,rcv_coords)
-  conn = map(ncells,reffe) do ncells,reffe
-    n = num_nodes(reffe)
-    data = 1:n*ncells
-    ptrs = 1:n:n*ncells+1
-    Table(data,ptrs)
-  end
-  rgrids = map(UnstructuredGrid,coords,conn,reffes,ctypes)
 
-  # Build appended model
-  lgrids = map(get_grid,local_views(model))
-  _grids = map(lazy_append,lgrids,rgrids)
-  _models = map(UnstructuredDiscreteModel,_grids)
+  # Global vertex ids, that tell which vertices of the remote cells are repeated
   agids = add_remote_ids(gids,remote_cells,remote_parts)
-  amodel = DistributedDiscreteModel(_models,agids) |> merge_nodes
+  vertex_gids = get_face_gids(DistributedDiscreteModel(_models,agids),0)
 
-  D = num_cell_dims(model)
-  grids = map(get_grid,local_views(amodel))
-  topos = map(get_grid_topology,local_views(amodel))
-  d_to_dface_to_entity = map(topos) do topo
-    [ fill(Int32(UNSET),num_faces(topo,d)) for d in 0:D ]
+  # Merge the repeated vertices, fill the face labeling
+  models = map(
+    local_views(model),_models,local_views(vertex_gids),rcv_entities
+  ) do model, _model, vertex_ids, rcv_entities
+    topo = _merge_vertices(get_grid_topology(_model),vertex_ids)
+    labels = _append_face_labeling(get_face_labeling(model),topo,rcv_entities.data)
+    UnstructuredDiscreteModel(get_grid(_model),topo,labels)
   end
-  oldtopos = map(get_grid_topology,local_views(model))
-  oldlabels = map(get_face_labeling,local_views(model))
-  for d in 0:D
-    _fill_labels!(d_to_dface_to_entity,
-                  oldlabels,
-                  oldtopos,
-                  topos,
-                  ncells,
-                  d,D,
-                  snd_lids,
-                  rgraph)
-  end
-  labels = map(d_to_dface_to_entity,oldlabels) do d_to_dface_to_entity,ol
-    FaceLabeling(d_to_dface_to_entity,ol.tag_to_entities,ol.tag_to_name)
-  end
-  models = map(UnstructuredDiscreteModel,grids,topos,labels)
-  DistributedDiscreteModel(models,agids)
+  return DistributedDiscreteModel(models,agids)
 end
 
-function _fill_labels!(d_to_dface_to_entity,llabels,ltopos,ntopos,nremotes,
-                       d::Int,D::Int,snd_lids,rgraph)
-  snd_labels = map(ltopos,llabels,snd_lids) do topo,labels,lids
-    dface_to_entity = get_face_entity(labels,d)
-    T = eltype(eltype(dface_to_entity))
-    labels = map(lids) do lids
-      faces = map(Reindex(get_faces(topo,D,d)),lids)
-      labels = map(Reindex(dface_to_entity),faces)
-      reduce(append!,labels,init=T[])
+# Node coordinates of the cells requested by each neighbor
+function _gather_cell_coordinates(model::DiscreteModel,nbor_to_cells::JaggedArray)
+  cell_to_coords = get_cell_coordinates(model)
+  _gather_cell_values(cell_to_coords,nbor_to_cells)
+end
+
+# Entities of the faces of the cells requested by each neighbor. For each cell, we send
+# the entities of its vertices, then of its edges, ..., then of the cell itself.
+function _gather_cell_entities(model::DiscreteModel,nbor_to_cells::JaggedArray)
+  D = num_cell_dims(model)
+  topo, labels = get_grid_topology(model), get_face_labeling(model)
+  d_to_cell_to_entities = map(0:D) do d
+    lazy_map(Broadcasting(Reindex(get_face_entity(labels,d))),get_faces(topo,D,d))
+  end
+  cell_to_entities = lazy_map(vcat,d_to_cell_to_entities...)
+  _gather_cell_values(cell_to_entities,nbor_to_cells)
+end
+
+# For each neighbor, the concatenation of the values of its cells.
+function _gather_cell_values(cell_to_values,nbor_to_cells::JaggedArray)
+  data = eltype(eltype(cell_to_values))[]
+  ptrs = ones(Int32,length(nbor_to_cells)+1)
+  cache = array_cache(cell_to_values)
+  for (nbor,cells) in enumerate(nbor_to_cells)
+    for cell in cells
+      append!(data,getindex!(cache,cell_to_values,cell))
     end
-    Vector{Vector{T}}(labels)
+    ptrs[nbor+1] = length(data)+1
   end
-  rcv_labels = allocate_exchange(snd_labels,rgraph)
-  exchange!(rcv_labels,snd_labels,rgraph) |> wait
-  rlabels = map(PartitionedArrays.getdata,rcv_labels)
-  map(d_to_dface_to_entity,llabels) do d_to_dface_to_entity,l
-    l_face_entity = get_face_entity(l,d)
-    d_to_dface_to_entity[d+1][1:length(l_face_entity)] = l_face_entity
+  JaggedArray(data,ptrs)
+end
+
+# Appends cells that do not share any vertex with the model, given the coordinates of
+# their nodes. The cells are appended to the grid and to the topology separately: we
+# cannot regenerate the topology from the grid, since that would lose the periodicity of
+# the model (where several nodes of the grid are the same vertex of the topology).
+# Only for first-order grids with a single cell type. The face labeling is left empty.
+function _append_isolated_cells(model::DiscreteModel,rcoords::AbstractVector{<:Point})
+  D = num_cell_dims(model)
+  grid, topo = UnstructuredGrid(get_grid(model)), get_grid_topology(model)
+  n = num_nodes(only(get_reffes(grid)))
+  nremotes = div(length(rcoords),n)
+
+  function append_cells(cell_to_ids,coords)
+    cell_to_ids = Table(cell_to_ids)
+    T = eltype(cell_to_ids.data)
+    rcell_to_ids = Table(collect(T,length(coords) .+ (1:n*nremotes)),collect(Int32,1:n:n*nremotes+1))
+    append_tables_globally(cell_to_ids,rcell_to_ids), vcat(coords,rcoords)
   end
-  map(d_to_dface_to_entity,ntopos,nremotes,rlabels) do d_to_dface_to_entity,nt,nr,r
-    nr > 0 && begin
-      rf = reduce(vcat,get_faces(nt,D,d)[end-nr+1:end])
-      d_to_dface_to_entity[d+1][rf] = r
+
+  cell_types = vcat(get_cell_type(grid),ones(eltype(get_cell_type(grid)),nremotes))
+  cell_nodes, node_coords = append_cells(get_cell_node_ids(grid),get_node_coordinates(grid))
+  cell_vertices, vertex_coords = append_cells(get_faces(topo,D,0),get_vertex_coordinates(topo))
+
+  agrid = UnstructuredGrid(node_coords,cell_nodes,get_reffes(grid),cell_types)
+  atopo = UnstructuredGridTopology(vertex_coords,cell_vertices,cell_types,get_polytopes(topo))
+  UnstructuredDiscreteModel(agrid,atopo,FaceLabeling(atopo))
+end
+
+# Merges the vertices that share a global id (the first one is kept). This glues the
+# appended cells that share vertices. It has to be done in the topology, not in the grid.
+function _merge_vertices(topo::GridTopology,vertex_ids)
+  D = num_cell_dims(topo)
+  l_to_g = local_to_global(vertex_ids)
+  n_global, n_local = length(global_to_local(vertex_ids)), length(l_to_g)
+  g_to_l = VectorFromDict(reverse(l_to_g),reverse(1:n_local),n_global)
+  lnew_to_l = findall(map(==,g_to_l[l_to_g],1:n_local))
+  g_to_lnew = VectorFromDict(reverse(l_to_g[lnew_to_l]),reverse(1:length(lnew_to_l)),n_global)
+  l_to_lnew = g_to_lnew[l_to_g]
+
+  cell_vertices = Table(get_faces(topo,D,0))
+  cell_vertices = Table(collect(Int32,l_to_lnew[cell_vertices.data]),cell_vertices.ptrs)
+  vertex_coords = get_vertex_coordinates(topo)[lnew_to_l]
+  UnstructuredGridTopology(vertex_coords,cell_vertices,get_cell_type(topo),get_polytopes(topo))
+end
+
+# Face labeling of the appended topology: the faces of the old topology keep their ids and
+# entities; the faces of the appended cells take the entities received from their owner
+# (see `_gather_cell_entities` for the order).
+function _append_face_labeling(labels::FaceLabeling,topo::GridTopology,rcv_entities)
+  D = num_cell_dims(topo)
+  d_to_cell_to_faces = [ get_faces(topo,D,d) for d in 0:D ]
+  d_to_face_to_entity = map(0:D) do d
+    face_to_entity = fill(Int32(UNSET),num_faces(topo,d))
+    old_face_to_entity = get_face_entity(labels,d)
+    face_to_entity[1:length(old_face_to_entity)] = old_face_to_entity
+    face_to_entity
+  end
+
+  k = 0
+  nold = num_faces(labels,D)
+  for cell in (nold+1):num_faces(topo,D), d in 0:D
+    for face in d_to_cell_to_faces[d+1][cell]
+      d_to_face_to_entity[d+1][face] = rcv_entities[k += 1]
     end
   end
+  @assert k == length(rcv_entities)
+
+  FaceLabeling(d_to_face_to_entity,labels.tag_to_entities,labels.tag_to_name)
 end
 
 function add_remote_aggregates(model::DistributedDiscreteModel,aggregates,aggregate_owner)
@@ -666,7 +681,7 @@ function _extract_remote_cells(gids::PRange,aggregates,aggregate_owner)
     map(Reindex(agg),ids)
   end
 
-  return remote_cells,remote_parts
+  return remote_cells, remote_parts
 end
 
 function _group_remote_ids(remote_ids,remote_parts)
@@ -679,7 +694,7 @@ function _group_remote_ids(remote_ids,remote_parts)
     end
     map!(sort!,grouped_ids,grouped_ids)
   end
-  new_ids,new_parts
+  return new_ids, new_parts
 end
 
 function _ungroup_remote_ids(remote_ids,remote_parts)
@@ -691,11 +706,11 @@ function _ungroup_remote_ids(remote_ids,remote_parts)
     parts_v = map((p,n)->Fill(p,n),parts,n)
     reduce(append!,parts_v,init=eltype(parts)[])
   end
-  new_ids,new_parts
+  return new_ids, new_parts
 end
 
 function add_remote_ids(gids::PRange,remote_gids,remote_parts)
-  new_gids,new_parts = _ungroup_remote_ids(remote_gids,remote_parts)
+  new_gids, new_parts = _ungroup_remote_ids(remote_gids,remote_parts)
   lid_to_gid = map(vcat,local_to_global(gids),new_gids)
   lid_to_part = map(vcat,local_to_owner(gids),new_parts)
   p = map(lid_to_gid,lid_to_part,partition(gids)) do l_to_g,l_to_p,p

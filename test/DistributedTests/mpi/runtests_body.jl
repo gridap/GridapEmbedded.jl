@@ -49,6 +49,8 @@ function all_tests(distribute,parts)
   PArrays.tic!(t)
   PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,parts,cells=(31,31),geometry=:circle)
   PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,(prod(parts),1),cells=(31,31),geometry=:remotes)
+  PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,parts,cells=(31,31),geometry=:circle,roots=remote_roots,ghost=1)
+  PeriodicDistributedDiscreteGeometryPoissonTest.main(distribute,(prod(parts),1),cells=(31,31),geometry=:circle,roots=remote_roots,ghost=1)
   PArrays.toc!(t,"PeriodicDistributedDiscreteGeometryPoisson")
 
   if prod(parts) == 4
